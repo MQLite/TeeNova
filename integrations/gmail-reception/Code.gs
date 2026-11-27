@@ -1,6 +1,7 @@
 const ROOT = 'https://www.otahuhuprint.com/api/gmail-reception/';
 const CARD = CardService;
 const LIMIT = 8 * 1024 * 1024;
+const SOURCE_LIMIT = 48 * 1024 * 1024;
 
 function html(text) {
   return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -25,19 +26,25 @@ function home() { return card('收设计稿', section().addWidget(note('打开�
 function attachments(e) {
   if (!e.gmail || !e.gmail.accessToken) throw Error('请重新打开原邮件。');
   GmailApp.setCurrentMessageAccessToken(e.gmail.accessToken);
-  return GmailApp.getMessageById(e.gmail.messageId).getAttachments({includeInlineImages:false, includeAttachments:true});
+  const message = GmailApp.getMessageById(e.gmail.messageId);
+  // Existing artwork is keyed by message and slot. Keep the original regular-attachment slots.
+  const regular = message.getAttachments({includeInlineImages:false, includeAttachments:true});
+  const inline = message.getAttachments({includeInlineImages:true, includeAttachments:false});
+  return regular.concat(inline);
 }
 function intake(e) {
   const files = attachments(e);
   const box = CARD.newSelectionInput().setFieldName('files').setTitle('选择设计附件').setType(CARD.SelectionInputType.CHECK_BOX);
   let available = 0;
   files.forEach((file, i) => {
-    if (/\.(pdf|png|jpe?g)$/i.test(file.getName()) && file.getSize() <= LIMIT) {
+    if (/\.(pdf|png|jpe?g)$/i.test(file.getName()) &&
+        file.getSize() <= (/\.pdf$/i.test(file.getName()) ? LIMIT : SOURCE_LIMIT)) {
       box.addItem(file.getName(), String(i), false); available++;
     }
   });
   const body = section();
-  if (!available) return card('收设计稿', body.addWidget(note('这封邮件没有可选的 PDF、PNG 或 JPEG 附件（每次合计最多 8 MB）。')));
+  if (!available) return card('收设计稿', body.addWidget(note('这封邮件没有可选的 PDF、PNG 或 JPEG 附件。PDF 合计最多 8 MiB，原文件合计最多 48 MiB。')));
+  body.addWidget(note('超限图片将保存为缩略图。'));
   body.addWidget(box).addWidget(button('存入待关联设计稿','savePending',{message:e.gmail.messageId}))
     .addWidget(CARD.newTextInput().setFieldName('search').setTitle('工单号、客户姓名或电话'))
     .addWidget(button('查找已有工单','findSheets',{message:e.gmail.messageId}));
@@ -63,7 +70,9 @@ function selected(e, params) {
     if (!/^(0|[1-9]\d{0,3})$/.test(slot) || !all[Number(slot)]) throw Error('请重新选择附件。');
     return {slot:slot, file:all[Number(slot)]};
   });
-  if (files.reduce((sum, f) => sum + f.file.getSize(), 0) > LIMIT) throw Error('每次所选附件合计最多 8 MB。');
+  if (files.reduce((sum, f) => sum + f.file.getSize(), 0) > SOURCE_LIMIT) throw Error('每批原文件合计最多 48 MiB，请分批上传。');
+  if (files.reduce((sum, f) => sum + (/\.pdf$/i.test(f.file.getName()) ? f.file.getSize() : 0), 0) > LIMIT)
+    throw Error('所选 PDF 合计最多 8 MiB，请分批上传。');
   return files;
 }
 function findSheets(e) {
