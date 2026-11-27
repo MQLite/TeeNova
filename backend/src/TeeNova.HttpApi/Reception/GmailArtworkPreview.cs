@@ -22,7 +22,7 @@ internal static class GmailArtworkPreview
             if (store.Read(sheet, file) is not { } original) return null;
             var png = original.Mime switch
             {
-                "application/pdf" => await Pdf(original.Bytes, size, pdfRenderer, ct),
+                "application/pdf" => await PdfPage(original.Bytes, 1, size, pdfRenderer, ct),
                 "image/jpeg" or "image/png" or "image/webp" => await ImageThumbnail(original.Bytes, size, ct),
                 _ => null
             };
@@ -56,17 +56,17 @@ internal static class GmailArtworkPreview
         }
     }
 
-    private static Task<byte[]> Pdf(byte[] content, int size, string executable, CancellationToken ct) =>
-        PopplerPageRenderer.Png(content, 1, size, executable, ct, () => OnCheckerboard(content, size));
+    internal static Task<byte[]> PdfPage(byte[] content, int page, int size, string executable, CancellationToken ct) =>
+        PopplerPageRenderer.Png(content, page, size, executable, ct, () => OnCheckerboard(content, page, size));
 
-    private static byte[] OnCheckerboard(byte[] content, int size)
+    private static byte[] OnCheckerboard(byte[] content, int pageNumber, int size)
     {
         // Older Poppler installations flatten to white. Place the same grid behind the artwork
         // on a temporary preview page so white ink stays white and unpainted areas show the grid.
         using var input = new MemoryStream(content);
         using var source = PdfReader.Open(input, PdfDocumentOpenMode.Import);
         using var preview = new PdfSharp.Pdf.PdfDocument();
-        var page = preview.AddPage(source.Pages[0]);
+        var page = preview.AddPage(source.Pages[pageNumber - 1]);
         using (var graphics = XGraphics.FromPdfPage(page, XGraphicsPdfPageOptions.Prepend))
         {
             var width = page.Width.Point;

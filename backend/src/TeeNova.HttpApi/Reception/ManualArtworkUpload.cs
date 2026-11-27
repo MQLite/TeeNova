@@ -11,7 +11,7 @@ internal sealed record ManualArtworkUpload(Guid Id, IReadOnlyList<GmailFile> Fil
     internal const string SourceLimitMessage = "每批原文件合计最多 48 MiB，请分批上传或缩小单个文件。";
     private static readonly SemaphoreSlim Decoders = new(2);
 
-    internal static async Task<ManualArtworkUpload> Read(IFormCollection form, CancellationToken ct)
+    internal static async Task<ManualArtworkUpload> Read(IFormCollection form, CancellationToken ct, string pdfRenderer = "pdftocairo")
     {
         if (!Guid.TryParseExact(form["uploadId"].ToString(), "D", out var id) || id == Guid.Empty)
             throw new InvalidDataException("上传编号无效，请重新选择文件。");
@@ -46,38 +46,48 @@ internal sealed record ManualArtworkUpload(Guid Id, IReadOnlyList<GmailFile> Fil
         }
         var fingerprint = GmailArtworkStore.UploadFingerprint(files);
         var original = files.Sum(f => f.Bytes.Length);
-        var compressed = await PrepareFiles(files, compressPdfs: true, ct);
+        var compressed = await PrepareFiles(files, validatePdfs: true, pdfRenderer, ct);
         return new(id, files, fingerprint, original, files.Sum(f => f.Bytes.Length), compressed);
     }
 
-    internal static async Task<List<string>> PrepareFiles(List<GmailFile> files, bool compressPdfs, CancellationToken ct)
+    internal static async Task<List<string>> PrepareFiles(List<GmailFile> files, bool validatePdfs, string pdfRenderer, CancellationToken ct)
     {
         var compressed = new List<string>();
         await Decoders.WaitAsync(ct);
         try
         {
             var images = files.Where(f => f.Mime != "application/pdf").OrderByDescending(f => f.Bytes.Length).ToArray();
-            var pdfBytes = files.Where(f => f.Mime == "application/pdf").Sum(f => f.Bytes.Length);
+            var pdfs = files.Where(f => f.Mime == "application/pdf").OrderBy(f => f.Bytes.Length).ToArray();
+            var pdfBytes = pdfs.Sum(f => f.Bytes.Length);
             var originalImageBytes = images.Sum(f => f.Bytes.Length);
-            if (compressPdfs)
+            var pdfBudget = MaxBytes - images.Sum(f => Math.Min(1024, f.Bytes.Length));
+            for (var i = 0; i < pdfs.Length; i++)
             {
-                foreach (var pdf in files.Where(f => f.Mime == "application/pdf").OrderByDescending(f => f.Bytes.Length).ToArray())
+                var pdf = pdfs[i];
+                var target = pdfBytes + originalImageBytes > MaxBytes ? pdfBudget / (pdfs.Length - i) : pdf.Bytes.Length;
+                if (validatePdfs || pdf.Bytes.Length > target)
                 {
                     if (!pdf.Bytes.AsSpan().StartsWith("%PDF-"u8)) throw new InvalidDataException("文件内容与 PDF 格式不符。");
                     using var input = new MemoryStream(pdf.Bytes, writable: false);
                     using var document = PdfReader.Open(input, PdfDocumentOpenMode.Modify);
                     if (document.PageCount < 1 || document.SecuritySettings.IsEncrypted)
                         throw new InvalidDataException("PDF 已加密或没有页面。");
-                    // Leave room for a minimal encoded thumbnail per image.
-                    var target = MaxBytes - (pdfBytes - pdf.Bytes.Length) - images.Length * 1024;
-                    if (pdfBytes + originalImageBytes > MaxBytes && pdf.Bytes.Length > target &&
-                        ArtworkPdfCompression.Compress(pdf.Bytes, Math.Max(1, target), ct) is { } bytes)
+                    if (pdf.Bytes.Length > target)
                     {
-                        files[files.IndexOf(pdf)] = pdf with { Bytes = bytes };
-                        pdfBytes -= pdf.Bytes.Length - bytes.Length;
-                        compressed.Add(pdf.Name);
+                        var bytes = ArtworkPdfCompression.Compress(pdf.Bytes, target, ct);
+                        if (bytes == null || bytes.Length > target)
+                            bytes = await ArtworkPdfCompression.Thumbnail(pdf.Bytes, document, target, pdfRenderer, ct) ?? bytes;
+                        if (bytes != null && bytes.Length < pdf.Bytes.Length)
+                        {
+                            files[files.IndexOf(pdf)] = pdf with { Bytes = bytes };
+                            pdfBytes -= pdf.Bytes.Length - bytes.Length;
+                            pdfBudget -= bytes.Length;
+                            compressed.Add(pdf.Name);
+                            continue;
+                        }
                     }
                 }
+                pdfBudget -= pdf.Bytes.Length;
             }
 
             var remaining = MaxBytes - pdfBytes;

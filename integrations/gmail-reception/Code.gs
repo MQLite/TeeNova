@@ -1,6 +1,5 @@
 const ROOT = 'https://www.otahuhuprint.com/api/gmail-reception/';
 const CARD = CardService;
-const LIMIT = 8 * 1024 * 1024;
 const SOURCE_LIMIT = 48 * 1024 * 1024;
 
 function html(text) {
@@ -37,14 +36,13 @@ function intake(e) {
   const box = CARD.newSelectionInput().setFieldName('files').setTitle('选择设计附件').setType(CARD.SelectionInputType.CHECK_BOX);
   let available = 0;
   files.forEach((file, i) => {
-    if (/\.(pdf|png|jpe?g)$/i.test(file.getName()) &&
-        file.getSize() <= (/\.pdf$/i.test(file.getName()) ? LIMIT : SOURCE_LIMIT)) {
+    if (/\.(pdf|png|jpe?g)$/i.test(file.getName()) && file.getSize() <= SOURCE_LIMIT) {
       box.addItem(file.getName(), String(i), false); available++;
     }
   });
   const body = section();
-  if (!available) return card('收设计稿', body.addWidget(note('这封邮件没有可选的 PDF、PNG 或 JPEG 附件。PDF 合计最多 8 MiB，原文件合计最多 48 MiB。')));
-  body.addWidget(note('超限图片将保存为缩略图。'));
+  if (!available) return card('收设计稿', body.addWidget(note('这封邮件没有可选的 PDF、PNG 或 JPEG 附件。原文件合计最多 48 MiB。')));
+  body.addWidget(note('每批保存上限 8 MiB。超限图片和 PDF 可保存为缩略版，PDF 保留全部页面。'));
   body.addWidget(box).addWidget(button('存入待关联设计稿','savePending',{message:e.gmail.messageId}))
     .addWidget(CARD.newTextInput().setFieldName('search').setTitle('工单号、客户姓名或电话'))
     .addWidget(button('查找已有工单','findSheets',{message:e.gmail.messageId}));
@@ -71,8 +69,6 @@ function selected(e, params) {
     return {slot:slot, file:all[Number(slot)]};
   });
   if (files.reduce((sum, f) => sum + f.file.getSize(), 0) > SOURCE_LIMIT) throw Error('每批原文件合计最多 48 MiB，请分批上传。');
-  if (files.reduce((sum, f) => sum + (/\.pdf$/i.test(f.file.getName()) ? f.file.getSize() : 0), 0) > LIMIT)
-    throw Error('所选 PDF 合计最多 8 MiB，请分批上传。');
   return files;
 }
 function findSheets(e) {

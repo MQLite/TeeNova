@@ -142,7 +142,7 @@ export function ArtworkUpload({ path, onChanged, children }: {
       <button type="button" disabled={busy} onClick={() => input.current?.click()}>上传本地设计稿</button>
       {children}
     </div>
-    <small>PNG、PDF、JPEG、WebP · 每批最多 10 份，合计保存上限 8 MiB。超限图片自动存为缩略图。</small>
+    <small>PNG、PDF、JPEG、WebP · 每批最多 10 份，合计保存上限 8 MiB。超限图片和 PDF 可保存为缩略版，PDF 保留全部页面。</small>
     {status && <p role="status">{status}</p>}
     {error && <p role="alert" className="rc-error">{error}
       {batch && <button type="button" onClick={() => void upload(batch)}>重试上传</button>}</p>}

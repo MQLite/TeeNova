@@ -62,3 +62,10 @@ test('offers large images and lets a mixed selection exceed the stored size befo
   const excessive = scan([attachment('art.jpg', 30 * mib, false), attachment('back.png', 20 * mib, false)]);
   assert.throws(() => excessive.select('0,1'), /48/);
 });
+
+test('offers oversized PDF artwork for thumbnail conversion', () => {
+  const pdf = attachment('large.pdf', 14 * 1024 * 1024, false);
+  const { choices, select } = scan([pdf]);
+  assert.deepEqual(choices, [['large.pdf', '0', false]]);
+  assert.equal(select('0')[0].file, pdf);
+});

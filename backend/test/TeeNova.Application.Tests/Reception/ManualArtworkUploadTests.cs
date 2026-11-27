@@ -114,6 +114,51 @@ public sealed class ManualArtworkUploadTests : IDisposable
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public async Task Oversized_pdf_with_image_data_is_stored_as_a_pdf_with_every_page(bool fromGmail)
+    {
+        using var original = new PdfSharp.Pdf.PdfDocument();
+        var portrait = original.AddPage();
+        var landscape = original.AddPage();
+        landscape.Orientation = PdfSharp.PageOrientation.Landscape;
+        // Pre-compressed pixels make this PDF too large even after lossless stream compression.
+        var pixels = new byte[3072 * 3072];
+        new Random(42).NextBytes(pixels);
+        using var bitmap = Image.LoadPixelData<L8>(pixels, 3072, 3072);
+        using var png = new MemoryStream();
+        bitmap.SaveAsPng(png);
+        png.Position = 0;
+        using var art = PdfSharp.Drawing.XImage.FromStream(png);
+        using (var graphics = PdfSharp.Drawing.XGraphics.FromPdfPage(portrait))
+            graphics.DrawImage(art, 0, 0, 240, 240);
+        using (var graphics = PdfSharp.Drawing.XGraphics.FromPdfPage(landscape))
+            graphics.DrawRectangle(PdfSharp.Drawing.XBrushes.Red, 0, 0, 240, 120);
+        using var input = new MemoryStream();
+        original.Save(input, closeStream: false);
+        Assert.True(input.Length > ManualArtworkUpload.MaxBytes);
+        var (controller, store) = Controller();
+        var form = Form(("large.pdf", input.ToArray()));
+        controller.Request.Form = fromGmail ? new FormCollection(new Dictionary<string, StringValues>
+            { ["messageId"] = "abc7" }, form.Files) : form;
+        var result = fromGmail ? await controller.Associate(sheet.Id, default) : await controller.UploadToSheet(sheet.Id, default);
+        Assert.IsType<OkObjectResult>(result);
+        var saved = store.Read(sheet.Id, Guid.Parse(Assert.Single(store.List(sheet.Id)).Id))!.Value;
+        Assert.Equal("application/pdf", saved.Mime);
+        Assert.InRange(saved.Bytes.Length, 1, ManualArtworkUpload.MaxBytes);
+        using var thumbnail = UglyToad.PdfPig.PdfDocument.Open(saved.Bytes);
+        Assert.Equal(2, thumbnail.NumberOfPages);
+        var pages = thumbnail.GetPages().ToArray();
+        Assert.True(pages[0].Width < pages[0].Height);
+        Assert.True(pages[1].Width > pages[1].Height);
+        foreach (var page in pages)
+        {
+            var image = Assert.Single(page.GetImages());
+            Assert.Equal(320, Math.Max(image.WidthInSamples, image.HeightInSamples));
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public async Task Gmail_compresses_a_large_image_from_a_nonconsecutive_attachment_slot(bool pending)
     {
         using var image = new Image<Rgba32>(1440, 960, Color.Green);

@@ -17,7 +17,9 @@ internal static class PopplerPageRenderer
                 executable = Path.Combine(Path.GetDirectoryName(executable) ?? "", "pdftoppm" + Path.GetExtension(executable));
             }
         }
-        return await Render(artworkOnCheckerboard?.Invoke() ?? pdf, page, size, executable, cairo: false, transparent: false, ct);
+        // The checkerboard fallback imports just the requested page into a single-page PDF.
+        return await Render(artworkOnCheckerboard?.Invoke() ?? pdf, artworkOnCheckerboard == null ? page : 1,
+            size, executable, cairo: false, transparent: false, ct);
     }
 
     private static async Task<byte[]> Render(byte[] content, int page, int size, string executable, bool cairo, bool transparent, CancellationToken ct)

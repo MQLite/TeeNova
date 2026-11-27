@@ -22,6 +22,7 @@ public sealed class GmailReceptionController(IRepository<ReceptionSheet, Guid> s
     IHostEnvironment environment, IOptions<PrivateObjectStorageOptions> storageOptions) : TeeNovaControllerBase
 {
     private GmailArtworkStore Store => GmailArtworkStore.Configured(config, environment, storageOptions);
+    private string PdfRenderer => config["GmailReception:PdfRenderer"] ?? "pdftocairo";
 
     [HttpGet("sheets"), Authorize(Policy = "GmailReception")]
     public Task<IActionResult> Search([FromQuery, Required, StringLength(160, MinimumLength = 2)] string search, CancellationToken ct) => SearchSheets(search, ct);
@@ -72,7 +73,7 @@ public sealed class GmailReceptionController(IRepository<ReceptionSheet, Guid> s
             return StatusCode(e.StatusCode, new { message = ManualArtworkUpload.SourceLimitMessage });
         }
         ManualArtworkUpload upload;
-        try { upload = await ManualArtworkUpload.Read(form, ct); }
+        try { upload = await ManualArtworkUpload.Read(form, ct, PdfRenderer); }
         catch (InvalidDataException e) { return BadRequest(new { message = e.Message }); }
 
         var result = Store.SaveUpload(sheet, upload);
@@ -114,7 +115,7 @@ public sealed class GmailReceptionController(IRepository<ReceptionSheet, Guid> s
             if (mime == null) return BadRequest(new { message = "请选择 PDF、PNG 或 JPEG 附件。" });
             files.Add(new(slot, name, mime, content));
         }
-        try { await ManualArtworkUpload.PrepareFiles(files, compressPdfs: false, ct); }
+        try { await ManualArtworkUpload.PrepareFiles(files, validatePdfs: false, PdfRenderer, ct); }
         catch (InvalidDataException e) { return BadRequest(new { message = e.Message }); }
         var result = Store.Save(id, config["GmailReception:Mailbox"]!.ToLowerInvariant(), message.ToLowerInvariant(), files, origin);
         if (result.Conflict) return Conflict(new { result.SheetId, message = result.SheetId == Guid.Empty
@@ -236,7 +237,7 @@ public sealed class GmailReceptionController(IRepository<ReceptionSheet, Guid> s
     private async Task<IActionResult> Preview(Guid sheet, Guid file, string variant, CancellationToken ct)
     {
         var data = await GmailArtworkPreview.Get(Store, sheet, file, variant == "thumbnail" ? ArtworkImageCompression.ThumbnailEdge : 1440,
-            config["GmailReception:PdfRenderer"] ?? "pdftocairo", ct);
+            PdfRenderer, ct);
         return data == null ? NotFound() : PrivateFile(data, "image/png");
     }
 
