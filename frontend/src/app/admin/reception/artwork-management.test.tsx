@@ -45,7 +45,7 @@ it('rejects excessive file count, combined size, empty files and unsupported typ
   const picker = screen.getByLabelText('选择本地设计稿')
   for (const [files, expected] of [
     [Array(11).fill(pdf), /10/],
-    [[Object.defineProperty(new File(['large'], 'large.png', { type: 'image/png' }), 'size', { value: 48 * 1024 * 1024 }), pdf], /48 MiB/],
+    [[Object.defineProperty(new File(['large'], 'large.pdf', { type: 'application/pdf' }), 'size', { value: 48 * 1024 * 1024 }), pdf], /48 MiB/],
     [[new File([], 'empty.pdf', { type: 'application/pdf' })], /空/],
     [[new File(['hello'], 'hello.txt', { type: 'text/plain' })], /PNG/],
   ] as [File[], RegExp][]) {
@@ -69,6 +69,38 @@ it.each([['pending', pending], ['linked', sheet]])('reports automatic compressio
   expect(screen.getByRole('status')).toHaveTextContent('自动压缩')
   await act(async () => { finish(json({ originalBytes: large.size, storedBytes: 6 * 1024 * 1024, compressedFiles: ['poster.png'] })) })
   expect(screen.getByRole('status')).toHaveTextContent('已压缩 poster.png，本批从 12.0 MiB 减至 6.0 MiB')
+})
+
+it('shrinks an image above the request limit locally and retries with the same prepared file', async () => {
+  const large = Object.defineProperty(new File(['art'], 'poster.png', { type: 'image/png' }), 'size', { value: 50 * 1024 * 1024 })
+  const bmp = { width: 2400, height: 1200, close: vi.fn() }
+  vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue(bmp))
+  const draw = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => ({ drawImage: vi.fn() }) as unknown as CanvasRenderingContext2D)
+  const encode = vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(function (this: HTMLCanvasElement, callback) {
+    expect([this.width, this.height]).toEqual([320, 160])
+    callback(new Blob(['thumb'], { type: 'image/png' }))
+  })
+  const uploads: FormData[] = []
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+    if (url === sheet) return json([])
+    uploads.push(init.body as FormData)
+    if (uploads.length === 1) throw new TypeError('Network error')
+    return json({ originalBytes: 10, storedBytes: 10, compressedFiles: [] })
+  }))
+  try {
+    await act(async () => { render(<GmailArtwork sheetId="sheet-a" />) })
+    fireEvent.change(screen.getByLabelText('选择本地设计稿'), { target: { files: [pdf, large] } })
+    fireEvent.click(await screen.findByRole('button', { name: '重试上传' }))
+    expect(await screen.findByText(/已压缩 poster.png/)).toBeVisible()
+    expect(uploads[1].get('file0')).toBe(pdf)
+    const thumb = uploads[0].get('file1') as File
+    expect([thumb.name, thumb.size]).toEqual(['poster.png', 5])
+    expect(uploads[1].get('file1')).toBe(thumb)
+    expect(bmp.close).toHaveBeenCalledTimes(1)
+  } finally {
+    draw.mockRestore()
+    encode.mockRestore()
+  }
 })
 
 it('keeps the work order usable when its attachment list cannot be read', async () => {

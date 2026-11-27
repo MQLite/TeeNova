@@ -82,7 +82,7 @@ public sealed class ManualArtworkUploadTests : IDisposable
         var stored = store.Read(sheet.Id, Guid.Parse(files.Single(f => f.Name == "shirt.png").Id))!.Value.Bytes;
         Assert.InRange(stored.Length, 1, ManualArtworkUpload.MaxBytes - pdf.Length);
         using var decoded = Image.Load<Rgba32>(stored);
-        Assert.Equal(image.Size, decoded.Size);
+        Assert.Equal(new Size(320, 300), decoded.Size);
         Assert.Equal(image[100, 100], decoded[100, 100]);
         Assert.IsType<OkObjectResult>(await controller.UploadToSheet(sheet.Id, default));
         Assert.Equal(2, store.List(sheet.Id).Count);
@@ -91,7 +91,7 @@ public sealed class ManualArtworkUploadTests : IDisposable
     }
 
     [Fact]
-    public async Task A_batch_that_cannot_fit_without_losing_animation_is_rejected_atomically()
+    public async Task Oversized_animation_is_saved_as_a_single_thumbnail()
     {
         using var image = new Image<Rgba32>(1200, 1100, Color.Red);
         using var second = new Image<Rgba32>(image.Width, image.Height, Color.Blue);
@@ -103,12 +103,36 @@ public sealed class ManualArtworkUploadTests : IDisposable
         var pdf = await File.ReadAllBytesAsync(Path.Combine(AppContext.BaseDirectory, "Reception", "worksheet.pdf"));
         var (controller, store) = Controller();
         controller.Request.Form = Form(("proof.pdf", pdf), ("animated.png", animation));
-        var rejection = Assert.IsType<BadRequestObjectResult>(await controller.UploadPending(default));
-        Assert.Contains("自动压缩后仍超过 8 MiB", rejection.Value!.ToString());
-        Assert.Empty(store.Pending());
-        controller.Request.Form = Form(("proof.pdf", pdf));
         Assert.IsType<OkObjectResult>(await controller.UploadPending(default));
-        Assert.Single(store.Pending());
+        var stored = store.Read(Guid.Empty, store.Pending().Single(f => f.Name == "animated.png").Id)!.Value.Bytes;
+        using var thumbnail = Image.Load(stored);
+        Assert.Single(thumbnail.Frames);
+        Assert.Equal(320, thumbnail.Width);
+        Assert.True(stored.Length + pdf.Length <= ManualArtworkUpload.MaxBytes);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Gmail_compresses_a_large_image_from_a_nonconsecutive_attachment_slot(bool pending)
+    {
+        using var image = new Image<Rgba32>(1440, 960, Color.Green);
+        using var stream = new MemoryStream();
+        image.SaveAsPng(stream);
+        stream.SetLength(ManualArtworkUpload.MaxBytes + 1);
+        var form = new FormCollection(new Dictionary<string, StringValues> {
+            ["messageId"] = "abc", ["sender"] = "desk@example.test", ["received"] = "2026-11-27T00:00:00Z"
+        }, new FormFileCollection { new FormFile(stream, 0, stream.Length, "file7", "art.png") });
+        var (controller, store) = Controller();
+        controller.Request.Form = form;
+        var result = pending ? await controller.ReceivePending(default) : await controller.Associate(sheet.Id, default);
+        Assert.IsType<OkObjectResult>(result);
+        var owner = pending ? Guid.Empty : sheet.Id;
+        var id = pending ? Assert.Single(store.Pending()).Id : Guid.Parse(Assert.Single(store.List(owner)).Id);
+        var stored = store.Read(owner, id)!.Value.Bytes;
+        using var thumbnail = Image.Load(stored);
+        Assert.Equal(320, thumbnail.Width);
+        Assert.InRange(stored.Length, 1, ManualArtworkUpload.MaxBytes);
     }
 
     [Fact]
@@ -156,7 +180,8 @@ public sealed class ManualArtworkUploadTests : IDisposable
         Directory.CreateDirectory(root);
         var environment = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { ContentRootPath = root }).Environment;
         var config = new ConfigurationBuilder().AddInMemoryCollection(
-            new Dictionary<string, string?> { ["GmailReception:PrivateDirectory"] = configured }).Build();
+            new Dictionary<string, string?> { ["GmailReception:PrivateDirectory"] = configured,
+                ["GmailReception:Mailbox"] = "desk@example.test" }).Build();
         var options = Options.Create(new PrivateObjectStorageOptions());
         var controller = new GmailReceptionController(ReceptionSheetSourceTextTests.SingleEntityRepository<ReceptionSheet>.For(sheet),
             config, environment, options)

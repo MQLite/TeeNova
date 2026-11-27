@@ -1,7 +1,5 @@
 using Microsoft.AspNetCore.Http;
 using PdfSharp.Pdf.IO;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Formats;
 
 namespace TeeNova.Reception;
 
@@ -44,66 +42,68 @@ internal sealed record ManualArtworkUpload(Guid Id, IReadOnlyList<GmailFile> Fil
             using var input = upload.OpenReadStream();
             var bytes = new byte[checked((int)upload.Length)];
             await input.ReadExactlyAsync(bytes, ct);
-            if (await ContentError(bytes, mime, ct) is { } error)
-                throw new InvalidDataException(error);
             files.Add(new(slot, name, mime, bytes));
         }
         var fingerprint = GmailArtworkStore.UploadFingerprint(files);
         var original = files.Sum(f => f.Bytes.Length);
-        var total = original;
-        var compressed = new List<string>();
-        if (total > MaxBytes)
-        {
-            await Decoders.WaitAsync(ct);
-            try
-            {
-                foreach (var file in files.OrderByDescending(f => f.Bytes.Length).ToArray())
-                {
-                    ct.ThrowIfCancellationRequested();
-                    var available = MaxBytes - (total - file.Bytes.Length);
-                    var target = available > 0 ? available : (int)((long)MaxBytes * file.Bytes.Length / total);
-                    var bytes = file.Mime == "application/pdf"
-                        ? ArtworkPdfCompression.Compress(file.Bytes, target, ct)
-                        : await ArtworkImageCompression.Compress(file.Bytes, file.Mime, target, ct);
-                    if (bytes == null || bytes.Length >= file.Bytes.Length) continue;
-                    files[file.Slot] = file with { Bytes = bytes };
-                    total -= file.Bytes.Length - bytes.Length;
-                    compressed.Add(file.Name);
-                    if (total <= MaxBytes) break;
-                }
-            }
-            finally { Decoders.Release(); }
-            if (total > MaxBytes)
-                throw new InvalidDataException("为保留设计稿质量，自动压缩后仍超过 8 MiB。请分批上传，或优化单个文件后再试。");
-        }
-        return new(id, files, fingerprint, original, total, compressed);
+        var compressed = await PrepareFiles(files, compressPdfs: true, ct);
+        return new(id, files, fingerprint, original, files.Sum(f => f.Bytes.Length), compressed);
     }
 
-    private static async Task<string?> ContentError(byte[] bytes, string mime, CancellationToken ct)
+    internal static async Task<List<string>> PrepareFiles(List<GmailFile> files, bool compressPdfs, CancellationToken ct)
     {
-        using var stream = new MemoryStream(bytes, writable: false);
+        var compressed = new List<string>();
         await Decoders.WaitAsync(ct);
         try
         {
-            if (mime == "application/pdf")
+            var images = files.Where(f => f.Mime != "application/pdf").OrderByDescending(f => f.Bytes.Length).ToArray();
+            var pdfBytes = files.Where(f => f.Mime == "application/pdf").Sum(f => f.Bytes.Length);
+            var originalImageBytes = images.Sum(f => f.Bytes.Length);
+            if (compressPdfs)
             {
-                if (!bytes.AsSpan().StartsWith("%PDF-"u8)) throw new InvalidDataException();
-                using var pdf = PdfReader.Open(stream, PdfDocumentOpenMode.Modify);
-                if (pdf.PageCount < 1 || pdf.SecuritySettings.IsEncrypted) throw new InvalidDataException();
-                return null;
+                foreach (var pdf in files.Where(f => f.Mime == "application/pdf").OrderByDescending(f => f.Bytes.Length).ToArray())
+                {
+                    if (!pdf.Bytes.AsSpan().StartsWith("%PDF-"u8)) throw new InvalidDataException("文件内容与 PDF 格式不符。");
+                    using var input = new MemoryStream(pdf.Bytes, writable: false);
+                    using var document = PdfReader.Open(input, PdfDocumentOpenMode.Modify);
+                    if (document.PageCount < 1 || document.SecuritySettings.IsEncrypted)
+                        throw new InvalidDataException("PDF 已加密或没有页面。");
+                    // Leave room for a minimal encoded thumbnail per image.
+                    var target = MaxBytes - (pdfBytes - pdf.Bytes.Length) - images.Length * 1024;
+                    if (pdfBytes + originalImageBytes > MaxBytes && pdf.Bytes.Length > target &&
+                        ArtworkPdfCompression.Compress(pdf.Bytes, Math.Max(1, target), ct) is { } bytes)
+                    {
+                        files[files.IndexOf(pdf)] = pdf with { Bytes = bytes };
+                        pdfBytes -= pdf.Bytes.Length - bytes.Length;
+                        compressed.Add(pdf.Name);
+                    }
+                }
             }
-            if (Image.DetectFormat(bytes).DefaultMimeType != mime) throw new InvalidDataException();
-            var options = new DecoderOptions { SkipMetadata = true, MaxFrames = 1 };
-            var info = await Image.IdentifyAsync(options, stream, ct);
-            if ((long)info.Width * info.Height > 30_000_000)
-                return "图片超过 3000 万像素，请缩小后上传。";
-            stream.Position = 0;
-            using var image = await Image.LoadAsync(options, stream, ct);
-            return null;
+
+            var remaining = MaxBytes - pdfBytes;
+            var pendingBytes = originalImageBytes;
+            for (var i = 0; i < images.Length; i++)
+            {
+                var file = images[i];
+                var target = pendingBytes <= remaining ? remaining - (pendingBytes - file.Bytes.Length)
+                    : remaining / (images.Length - i);
+                var bytes = await ArtworkImageCompression.Prepare(file.Bytes, file.Mime, target, ct);
+                if (!ReferenceEquals(bytes, file.Bytes))
+                {
+                    files[files.IndexOf(file)] = file with { Bytes = bytes };
+                    compressed.Add(file.Name);
+                }
+                remaining -= bytes.Length;
+                pendingBytes -= file.Bytes.Length;
+            }
+            if (remaining < 0)
+                throw new InvalidDataException("自动压缩后仍超过 8 MiB，请分批上传或缩小 PDF。");
+            return compressed;
         }
+        catch (InvalidDataException) { throw; }
         catch (Exception e) when (e is not OperationCanceledException and not OutOfMemoryException)
         {
-            return "文件内容损坏、已加密或与扩展名不符，请重新导出后上传。";
+            throw new InvalidDataException("文件内容损坏、已加密或与扩展名不符，请重新导出后上传。", e);
         }
         finally { Decoders.Release(); }
     }

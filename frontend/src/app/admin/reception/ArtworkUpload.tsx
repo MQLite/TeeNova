@@ -4,9 +4,11 @@ import { adminApiClient } from '@/lib/admin-client'
 
 const acceptedTypes = ['image/png', 'application/pdf', 'image/jpeg', 'image/webp']
 const accept = [...acceptedTypes, '.png', '.pdf', '.jpg', '.jpeg', '.webp'].join(',')
-type Batch = { files: File[]; id: string }
+type Batch = { files: File[]; id: string; originalBytes: number; compressedFiles: string[] }
 type UploadResult = { originalBytes: number; storedBytes: number; compressedFiles: string[] }
 const mib = 1024 * 1024
+const requestLimit = 48 * mib
+const imageExtension = /\.(png|jpe?g|webp)$/i
 
 function batchSize(files: File[]) {
   return files.reduce((total, file) => total + file.size, 0)
@@ -19,7 +21,8 @@ function displaySize(bytes: number) {
 
 function validate(files: File[]) {
   if (files.length > 10) return '每次最多可上传 10 份设计稿。'
-  if (batchSize(files) > 48 * mib) return '每批原文件合计最多 48 MiB，请分批上传或缩小单个文件。'
+  if (batchSize(files.filter(file => !imageExtension.test(file.name))) > requestLimit)
+    return '每批上传最多 48 MiB，请分批上传或缩小 PDF。'
   for (const file of files) {
     if (!file.size) return file.name + ' 是空文件，请重新选择。'
     const genericType = !file.type || file.type === 'application/octet-stream'
@@ -27,6 +30,40 @@ function validate(files: File[]) {
       return file.name + ' 格式不受支持，请选择 PNG、PDF、JPEG 或 WebP。'
   }
   return ''
+}
+
+async function fitRequest(batch: Batch): Promise<Batch> {
+  let total = batchSize(batch.files)
+  const files = [...batch.files]
+  const compressedFiles: string[] = []
+  const images = files.map((file, index) => ({ file, index }))
+    .filter(({ file }) => imageExtension.test(file.name)).sort((a, b) => b.file.size - a.file.size)
+  for (const { file, index } of images) {
+    const image = await createImageBitmap(file)
+    try {
+      const scale = Math.min(1, 320 / Math.max(image.width, image.height))
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.max(1, Math.round(image.width * scale))
+      canvas.height = Math.max(1, Math.round(image.height * scale))
+      const context = canvas.getContext('2d')
+      if (!context) throw new Error()
+      context.drawImage(image, 0, 0, canvas.width, canvas.height)
+      const mime = /\.png$/i.test(file.name) ? 'image/png' : /\.webp$/i.test(file.name) ? 'image/webp' : 'image/jpeg'
+      const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, mime, 0.6))
+      if (!blob) throw new Error()
+      if (blob.size < file.size) {
+        // Browsers fall back to PNG if the requested encoder is unavailable.
+        const name = blob.type === mime ? file.name : file.name.replace(imageExtension, '.png')
+        files[index] = new File([blob], name, { type: blob.type })
+        total -= file.size - blob.size
+        compressedFiles.push(file.name)
+      }
+    } finally {
+      image.close()
+    }
+    if (total <= requestLimit) return { ...batch, files, compressedFiles }
+  }
+  throw new Error()
 }
 
 export function ArtworkUpload({ path, onChanged, children }: {
@@ -47,14 +84,26 @@ export function ArtworkUpload({ path, onChanged, children }: {
       ? `正在上传 ${selected.files.length} 份设计稿并自动压缩，请稍候…`
       : `正在上传 ${selected.files.length} 份设计稿…`)
     try {
+      if (batchSize(selected.files) > requestLimit) {
+        try {
+          selected = await fitRequest(selected)
+          setBatch(selected)
+        } catch {
+          setBatch(undefined)
+          setStatus('')
+          setError('未能将本批文件缩至 48 MiB，请检查图片或分批上传。')
+          return
+        }
+      }
       const form = new FormData()
       form.append('uploadId', selected.id)
       selected.files.forEach((file, index) => form.append('file' + index, file))
       const result = await adminApiClient.post<UploadResult>(path + '/upload', form)
       setBatch(undefined)
       let message = `已上传 ${selected.files.length} 份设计稿。`
-      if (result?.compressedFiles?.length) {
-        message += `已压缩 ${result.compressedFiles.join('、')}，本批从 ${displaySize(result.originalBytes)} 减至 ${displaySize(result.storedBytes)}。`
+      const compressed = [...new Set([...selected.compressedFiles, ...(result?.compressedFiles ?? [])])]
+      if (compressed.length) {
+        message += `已压缩 ${compressed.join('、')}，本批从 ${displaySize(selected.originalBytes)} 减至 ${displaySize(result.storedBytes)}。`
       }
       setStatus(message)
       onChanged()
@@ -83,7 +132,7 @@ export function ArtworkUpload({ path, onChanged, children }: {
       setError(invalid)
       return
     }
-    const selected = { files, id: crypto.randomUUID() }
+    const selected = { files, id: crypto.randomUUID(), originalBytes: batchSize(files), compressedFiles: [] }
     setBatch(selected)
     void upload(selected)
   }
@@ -93,7 +142,7 @@ export function ArtworkUpload({ path, onChanged, children }: {
       <button type="button" disabled={busy} onClick={() => input.current?.click()}>上传本地设计稿</button>
       {children}
     </div>
-    <small>PNG、PDF、JPEG、WebP · 每批最多 10 份，原文件合计最多 48 MiB，超过 8 MiB 自动尝试压缩。</small>
+    <small>PNG、PDF、JPEG、WebP · 每批最多 10 份，合计保存上限 8 MiB。超限图片自动存为缩略图。</small>
     {status && <p role="status">{status}</p>}
     {error && <p role="alert" className="rc-error">{error}
       {batch && <button type="button" onClick={() => void upload(batch)}>重试上传</button>}</p>}

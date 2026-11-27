@@ -21,7 +21,6 @@ namespace TeeNova.Reception;
 public sealed class GmailReceptionController(IRepository<ReceptionSheet, Guid> sheets, IConfiguration config,
     IHostEnvironment environment, IOptions<PrivateObjectStorageOptions> storageOptions) : TeeNovaControllerBase
 {
-    private const int MaxBytes = ManualArtworkUpload.MaxBytes;
     private GmailArtworkStore Store => GmailArtworkStore.Configured(config, environment, storageOptions);
 
     [HttpGet("sheets"), Authorize(Policy = "GmailReception")]
@@ -44,11 +43,11 @@ public sealed class GmailReceptionController(IRepository<ReceptionSheet, Guid> s
     }
 
     [HttpPost("sheets/{id:guid}/attachments"), Authorize(Policy = "GmailReception")]
-    [RequestSizeLimit(MaxBytes + 65536)]
+    [RequestSizeLimit(ManualArtworkUpload.MaxSourceBytes + 65536)]
     public Task<IActionResult> Associate(Guid id, CancellationToken ct) =>
         id == Guid.Empty ? Task.FromResult<IActionResult>(BadRequest()) : Receive(id, ct);
 
-    [HttpPost("pending"), Authorize(Policy = "GmailReception"), RequestSizeLimit(MaxBytes + 65536)]
+    [HttpPost("pending"), Authorize(Policy = "GmailReception"), RequestSizeLimit(ManualArtworkUpload.MaxSourceBytes + 65536)]
     public Task<IActionResult> ReceivePending(CancellationToken ct) => Receive(Guid.Empty, ct);
 
     [HttpPost("pending/upload"), Authorize(Roles = TeeNovaRoles.Admin), RequestSizeLimit(ManualArtworkUpload.MaxSourceBytes + 65536)]
@@ -87,8 +86,9 @@ public sealed class GmailReceptionController(IRepository<ReceptionSheet, Guid> s
         if (!Request.HasFormContentType) return BadRequest();
         var form = await Request.ReadFormAsync(ct);
         var message = form["messageId"].ToString();
-        if (!Regex.IsMatch(message, @"\A[0-9a-fA-F]{1,32}\z") || form.Files.Count is 0 or > 10 ||
-            form.Files.Sum(f => f.Length) > MaxBytes) return BadRequest();
+        if (!Regex.IsMatch(message, @"\A[0-9a-fA-F]{1,32}\z") || form.Files.Count is 0 or > 10) return BadRequest();
+        if (form.Files.Sum(f => f.Length) > ManualArtworkUpload.MaxSourceBytes)
+            return BadRequest(new { message = ManualArtworkUpload.SourceLimitMessage });
         GmailOrigin? origin = null;
         if (id == Guid.Empty)
         {
@@ -114,6 +114,8 @@ public sealed class GmailReceptionController(IRepository<ReceptionSheet, Guid> s
             if (mime == null) return BadRequest(new { message = "请选择 PDF、PNG 或 JPEG 附件。" });
             files.Add(new(slot, name, mime, content));
         }
+        try { await ManualArtworkUpload.PrepareFiles(files, compressPdfs: false, ct); }
+        catch (InvalidDataException e) { return BadRequest(new { message = e.Message }); }
         var result = Store.Save(id, config["GmailReception:Mailbox"]!.ToLowerInvariant(), message.ToLowerInvariant(), files, origin);
         if (result.Conflict) return Conflict(new { result.SheetId, message = result.SheetId == Guid.Empty
             ? "附件已在待关联设计稿中，请从接待工作台选择工单。"
@@ -233,7 +235,7 @@ public sealed class GmailReceptionController(IRepository<ReceptionSheet, Guid> s
 
     private async Task<IActionResult> Preview(Guid sheet, Guid file, string variant, CancellationToken ct)
     {
-        var data = await GmailArtworkPreview.Get(Store, sheet, file, variant == "thumbnail" ? 320 : 1440,
+        var data = await GmailArtworkPreview.Get(Store, sheet, file, variant == "thumbnail" ? ArtworkImageCompression.ThumbnailEdge : 1440,
             config["GmailReception:PdfRenderer"] ?? "pdftocairo", ct);
         return data == null ? NotFound() : PrivateFile(data, "image/png");
     }
