@@ -16,7 +16,7 @@ export async function prepareReceptionPhoto(original: File): Promise<File> {
     context.drawImage(image, 0, 0, canvas.width, canvas.height)
     const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.92))
     if (!blob) throw new Error()
-    return new File([blob], 'reception-photo.jpg', { type: 'image/jpeg' })
+    return new File([blob], (original.name.replace(/\.[^.]+$/, '') || '接待照片') + '.jpg', { type: 'image/jpeg' })
   } catch {
     throw new Error('无法读取这张照片，请重新拍照或选择 JPEG、PNG、WebP 图片。')
   } finally {

@@ -14,7 +14,8 @@ public sealed record ReceptionMaterials(Guid ImportId, Guid[] DocumentIds, strin
 
     public bool MatchesUpload(IReadOnlyList<AiOrderSourceDocument> ordered)
     {
-        if (ImportId == Guid.Empty || DocumentIds is not { Length: > 0 and <= 50 } ||
+        if (ImportId == Guid.Empty || DocumentIds is not { Length: <= 50 } ||
+            (DocumentIds.Length == 0 && string.IsNullOrWhiteSpace(Description)) ||
             Description is not { Length: <= 20000 } || ordered.Any(d => d.ImportId != ImportId || d.ContentDeletedAt.HasValue))
             return false;
 

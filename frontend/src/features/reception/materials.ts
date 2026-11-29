@@ -6,11 +6,11 @@ import type { Worksheet } from './worksheet'
 
 const supplementName = '__reception_supplement.txt'
 const formats: Record<string, string> = {
-  jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp',
+  jpg: 'image/jpeg', jpeg: 'image/jpeg', jfif: 'image/jpeg', png: 'image/png', webp: 'image/webp',
   pdf: 'application/pdf', txt: 'text/plain', csv: 'text/csv',
 }
 
-export const materialAccept = '.jpg,.jpeg,.png,.webp,.pdf,.txt,.csv'
+export const materialAccept = '.jpg,.jpeg,.jfif,.png,.webp,.pdf,.txt,.csv'
 export type MaterialLimits = { maxFileBytes: number; maxFiles: number; maxTotalBytes: number; maxPdfPages: number;
   maxDescriptionBytes: number; maxTextBytes: number; maxTextCharacters: number }
 export const fallbackMaterialLimits: MaterialLimits = {
@@ -71,7 +71,6 @@ export function newMaterialItems(files: File[], previous: MaterialItem[], limits
 }
 
 export function materialValidation(items: MaterialItem[], description: string, limits: MaterialLimits) {
-  if (!items.length) return ''
   const oversized = items.find(item => fileBytes(item) > byteLimit(item.contentType, limits))
   if (oversized) return `${oversized.name} · 文件超出容量上限，请移除或拆分后重新添加。`
   const longPdf = items.find(item => item.saved?.pageCount && item.saved.pageCount > limits.maxPdfPages)
@@ -111,7 +110,7 @@ function uploadError(item: MaterialItem, error: unknown) {
 
 export async function ensureMaterialSources(job: MaterialsJob, signal?: AbortSignal, onStatus: ReportStatus = onStatusDefault) {
   if (job.source) return job.source
-  if (!job.items.length) throw new Error('请至少添加一份材料。')
+  if (!job.items.length && !job.description.trim()) throw new Error('请至少添加一份材料。')
   job.importId ??= (await createAiOrderImport('create-' + job.key, job.key, true, true)).id
   const uploaded = job.uploaded ??= new Map()
   for (const item of job.items) {

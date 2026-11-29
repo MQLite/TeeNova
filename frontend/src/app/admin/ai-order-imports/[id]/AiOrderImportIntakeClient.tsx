@@ -263,7 +263,7 @@ export function AiOrderImportIntakeClient({ importId }: Props) {
           className="sr-only"
           type="file"
           multiple
-          accept="image/jpeg,image/png,image/webp,application/pdf"
+          accept="image/jpeg,.jfif,image/png,image/webp,application/pdf"
           aria-label="Select order images or PDFs"
           onChange={(event) => void addFiles(event.target.files, 'Upload')}
         />
@@ -271,12 +271,12 @@ export function AiOrderImportIntakeClient({ importId }: Props) {
           ref={replacementInput}
           className="sr-only"
           type="file"
-          accept="image/jpeg,image/png,image/webp,application/pdf"
+          accept="image/jpeg,.jfif,image/png,image/webp,application/pdf"
           aria-label="Select a replacement source document"
           onChange={(event) => uploadReplacement(event.target.files)}
         />
         <p className="mt-3 text-xs text-black/45">
-          JPEG, PNG, WebP, or PDF · up to 15 MB each · 12 sources per import
+          JPEG (including JFIF), PNG, WebP, or PDF · up to 15 MB each · 12 sources per import
         </p>
       </section>
 

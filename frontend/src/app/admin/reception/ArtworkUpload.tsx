@@ -3,12 +3,12 @@ import { ApiError } from '@/lib/api-client'
 import { adminApiClient } from '@/lib/admin-client'
 
 const acceptedTypes = ['image/png', 'application/pdf', 'image/jpeg', 'image/webp']
-const accept = [...acceptedTypes, '.png', '.pdf', '.jpg', '.jpeg', '.webp'].join(',')
+const accept = [...acceptedTypes, '.png', '.pdf', '.jpg', '.jpeg', '.jfif', '.webp'].join(',')
 type Batch = { files: File[]; id: string; originalBytes: number; compressedFiles: string[] }
 type UploadResult = { originalBytes: number; storedBytes: number; compressedFiles: string[] }
 const mib = 1024 * 1024
 const requestLimit = 48 * mib
-const imageExtension = /\.(png|jpe?g|webp)$/i
+const imageExtension = /\.(png|jpe?g|jfif|webp)$/i
 
 function batchSize(files: File[]) {
   return files.reduce((total, file) => total + file.size, 0)
@@ -26,7 +26,8 @@ function validate(files: File[]) {
   for (const file of files) {
     if (!file.size) return file.name + ' 是空文件，请重新选择。'
     const genericType = !file.type || file.type === 'application/octet-stream'
-    if (!acceptedTypes.includes(file.type) && !(genericType && /\.(png|pdf|jpe?g|webp)$/i.test(file.name)))
+    if (!acceptedTypes.includes(file.type) && !(genericType && /\.(png|pdf|jpe?g|jfif|webp)$/i.test(file.name))
+      && !(/\.jfif$/i.test(file.name) && ['image/pjpeg', 'image/jfif'].includes(file.type)))
       return file.name + ' 格式不受支持，请选择 PNG、PDF、JPEG 或 WebP。'
   }
   return ''

@@ -33,7 +33,7 @@ internal sealed record ManualArtworkUpload(Guid Id, IReadOnlyList<GmailFile> Fil
                 throw new InvalidDataException("文件名称无效，请使用 1 至 200 个字符。");
             var mime = Path.GetExtension(name).ToLowerInvariant() switch
             {
-                ".jpg" or ".jpeg" => "image/jpeg",
+                ".jpg" or ".jpeg" or ".jfif" => "image/jpeg",
                 ".png" => "image/png",
                 ".webp" => "image/webp",
                 ".pdf" => "application/pdf",

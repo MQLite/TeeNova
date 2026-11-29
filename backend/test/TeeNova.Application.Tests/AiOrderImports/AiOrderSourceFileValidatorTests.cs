@@ -14,6 +14,9 @@ public class AiOrderSourceFileValidatorTests
 {
     [Theory]
     [InlineData("page.jpg", "image/jpeg", "jpeg")]
+    [InlineData("page.JFIF", "image/jpeg", "jpeg")]
+    [InlineData("page.jfif", "application/octet-stream", "jpeg")]
+    [InlineData("page.jfif", "image/pjpeg", "jpeg")]
     [InlineData("page.JPEG", "image/jpeg; charset=binary", "jpeg")]
     [InlineData("page.png", "image/png", "png")]
     [InlineData("page.webp", "image/webp", "webp")]
@@ -33,6 +36,7 @@ public class AiOrderSourceFileValidatorTests
     [InlineData("source.txt", "text/plain", AiOrderImportErrorCodes.UnsupportedFileType)]
     [InlineData("../page.exe", "application/octet-stream", AiOrderImportErrorCodes.UnsupportedFileType)]
     [InlineData("page.jpg", "image/png", AiOrderImportErrorCodes.FileTypeMismatch)]
+    [InlineData("page.jfif", "image/png", AiOrderImportErrorCodes.FileTypeMismatch)]
     public void Declaration_rejects_unsupported_or_mismatched_formats(
         string fileName,
         string contentType,

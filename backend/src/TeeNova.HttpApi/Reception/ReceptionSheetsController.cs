@@ -198,7 +198,6 @@ public class ReceptionSheetsController(IRepository<ReceptionSheet, Guid> sheets,
         var photo = input.SourcePhoto ?? (input.ReplaceSourcePhoto || strokes is { Length: > 0 } ? null : previousPhoto);
         var previousText = existing?.ReadSourceText();
         var text = input.SourceText ?? (input.ReplaceSourceText ? null : previousText);
-        if (photo != null && strokes is { Length: > 0 }) return BadRequest();
         if (photo != null && photo != previousPhoto &&
             await GetSourceContentType(photo.ImportId, photo.DocumentId, ct) is not ("image/jpeg" or "image/png"))
             return BadRequest(new { message = "无法关联这张接待照片，请重新选择原稿。" });

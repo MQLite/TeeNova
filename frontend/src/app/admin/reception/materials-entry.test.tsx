@@ -5,7 +5,9 @@ import { ensureMaterialSources, fallbackMaterialLimits, fetchMaterialLimits, rec
 import { ReceptionDesk } from './ReceptionDesk'
 import { fetchSheet, saveSheet, type SavedSheet } from './sheets'
 
-vi.mock('./InkPad', () => ({ InkPad: () => null }))
+vi.mock('./InkPad', () => ({ InkPad: ({ onChange }: Pick<Parameters<typeof import('./InkPad').InkPad>[0], 'onChange'>) =>
+  <canvas aria-label="手写接单纸" onClick={event => onChange(event.currentTarget, true, [{ erase: false, points: [{ x: 1, y: 2 }] }])}/> }))
+vi.mock('@/features/reception/photo', () => ({ prepareReceptionPhoto: async (file: File) => file }))
 vi.mock('./GmailArtwork', () => ({ GmailArtwork: () => null }))
 vi.mock('@/features/reception/useReceptionEstimate', () => ({ useReceptionEstimate: () => ({ text: '', printText: '' }) }))
 vi.mock('@/features/reception/materials', async original => ({
@@ -30,6 +32,31 @@ beforeEach(() => {
   vi.mocked(fetchSheet).mockResolvedValue(saved)
 })
 afterEach(() => vi.unstubAllGlobals())
+
+it('submits consecutive camera photos, handwriting, pasted text and a PDF together from the writing tab', async () => {
+  vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/png;base64,AA==')
+  vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(done => done(new Blob(['ink'], { type: 'image/png' })))
+  vi.mocked(recognizeMaterials).mockResolvedValue({ ...blankWorksheet, customer: '联合识别' })
+  render(<ReceptionDesk/>)
+  fireEvent.click(screen.getByRole('button', {name: '新建接待工单'}))
+  fireEvent.click(screen.getByLabelText('手写接单纸'))
+  fireEvent.click(screen.getByRole('button', { name: '粘贴文字' }))
+  fireEvent.change(screen.getByLabelText('客户需求原文'), { target: { value: '周五取件' } })
+  const snap = (label: string, filename: string) => fireEvent.change(screen.getByLabelText(label),
+    { target: { files: [new File(['photo'], filename, {type: 'image/jpeg'})] } })
+  snap('拍摄接待原稿', '正面.jpg')
+  expect(await screen.findByText('正面.jpg')).toBeVisible()
+  snap('拍摄并添加接待材料', '背面.jpg')
+  expect(await screen.findByText('背面.jpg')).toBeVisible()
+  fireEvent.change(screen.getByLabelText('选择接待材料文件'), { target: { files: [new File(['pdf'], '尺码.pdf')] } })
+  fireEvent.click(screen.getByRole('button', {name: '返回手写'}))
+  fireEvent.click(screen.getByRole('button', {name: '整理成工作单'}))
+  expect(await screen.findByDisplayValue('联合识别')).toBeVisible()
+  const [job] = vi.mocked(recognizeMaterials).mock.calls[0]
+  expect(job.items.map(item => item.contentType).sort()).toEqual(['application/pdf', 'image/jpeg', 'image/jpeg', 'image/png', 'text/plain'])
+  expect(job.items.filter(item => item.method === 'Camera').map(item => item.name)).toEqual(['正面.jpg', '背面.jpg'])
+  expect(job.items.find(item => item.contentType === 'text/plain')?.file?.size).toBe(new Blob(['周五取件']).size)
+})
 
 function startBatch() {
   render(<ReceptionDesk />)

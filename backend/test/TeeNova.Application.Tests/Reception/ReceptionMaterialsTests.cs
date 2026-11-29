@@ -16,6 +16,10 @@ public class ReceptionMaterialsTests
         var note = Source(importId, 3, "__reception_supplement.txt", "text/plain", "M 改为 10");
         var materials = new ReceptionMaterials(importId, [image.Id, pdf.Id], "M 改为 10");
         Assert.True(materials.MatchesUpload([image, pdf, note]));
+        var descriptionOnly = materials with { DocumentIds = [] };
+        Assert.True(descriptionOnly.MatchesUpload([note]));
+        Assert.False(descriptionOnly.MatchesUpload([]));
+        Assert.False((descriptionOnly with { Description = "" }).MatchesUpload([]));
         Assert.False((materials with { Description = "M 改为 12" }).MatchesUpload([image, pdf, note]));
         Assert.False((materials with { DocumentIds = [pdf.Id] }).MatchesUpload([image, pdf, note]));
         Assert.False((materials with { DocumentIds = [image.Id, image.Id] }).MatchesUpload([image, pdf, note]));

@@ -42,7 +42,7 @@ public sealed class ManualArtworkUploadTests : IDisposable
         image.SaveAsJpeg(jpeg);
         image.SaveAsWebp(webp);
         var pdf = await File.ReadAllBytesAsync(Path.Combine(AppContext.BaseDirectory, "Reception", "worksheet.pdf"));
-        var input = new[] { ("正面.PNG", png.ToArray()), ("back.jpg", jpeg.ToArray()), ("logo.webp", webp.ToArray()), ("proof.pdf", pdf) };
+        var input = new[] { ("正面.PNG", png.ToArray()), ("back.JFIF", jpeg.ToArray()), ("logo.webp", webp.ToArray()), ("proof.pdf", pdf) };
         var (controller, store) = Controller();
         controller.Request.Form = Form(input);
         Assert.IsType<OkObjectResult>(await controller.UploadPending(default));

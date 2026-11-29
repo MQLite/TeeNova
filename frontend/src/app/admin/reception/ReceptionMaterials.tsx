@@ -55,13 +55,13 @@ export function ReceptionMaterialsEditor({ value, disabled, onAdd, onRemove, onN
     }}>
       <input hidden type="file" aria-label="选择接待材料文件" ref={picker} accept={materialAccept} multiple onChange={event => select(event, 'Upload')}/>
       <input hidden type="file" aria-label="拍摄并添加接待材料" ref={camera} accept="image/*" capture="environment" onChange={event => select(event, 'Camera')}/>
-      <input hidden type="file" aria-label="从相册添加接待材料" ref={album} accept="image/jpeg,image/png,image/webp" multiple onChange={event => select(event, 'Upload')}/>
+      <input hidden type="file" aria-label="从相册添加接待材料" ref={album} accept="image/jpeg,.jfif,image/png,image/webp" multiple onChange={event => select(event, 'Upload')}/>
       <div className="rc-actions">
         <button type="button" disabled={disabled} onClick={() => picker.current?.click()}>添加文件</button>
         <button type="button" disabled={disabled} onClick={() => album.current?.click()}>从相册添加</button>
         <button type="button" disabled={disabled} onClick={() => camera.current?.click()}>拍照追加</button>
       </div>
-      <p>可拖入 PDF、JPG、PNG、WebP、UTF-8 TXT 或 CSV。每批 {value.limits.maxFiles} 份材料，PDF 每份最多 {value.limits.maxPdfPages} 页。</p>
+      <p>可拖入 PDF、JPG、JFIF、PNG、WebP、UTF-8 TXT 或 CSV。每批 {value.limits.maxFiles} 份材料，PDF 每份最多 {value.limits.maxPdfPages} 页。</p>
     </div>
     {!!value.selectionErrors.length && <ul className="rc-error" role="alert">{value.selectionErrors.map((error, i) => <li key={i}>{error}</li>)}</ul>}
     <MaterialSources value={value} onPreview={onPreview} onRemove={onRemove} onRetry={onRetry} disabled={disabled}/>
@@ -75,7 +75,7 @@ export function MaterialSources({ value, onPreview, onRemove, onRetry, disabled 
   value: Materials; onPreview: (target: MaterialPreviewTarget) => void; onRemove?: (key: string) => void
   onRetry?: () => void; disabled?: boolean
 }) {
-  if (!value.items.length) return null
+  if (!value.items.length && (!value.description.trim() || onRemove)) return null
   const editing = !!onRemove
   return <section className="rc-file-sources" aria-label="接待材料">
     <h2>接待材料（{value.items.length}）</h2>
@@ -117,7 +117,7 @@ export function MaterialNotes({ notes, value, onPreview }: { notes: RecognitionS
   if (!notes.length) return null
   const itemsById = new Map(value.items.flatMap(item => {
     const status = value.statuses[item.key]
-    const id = status?.state === 'ready' ? status.file.id : value.documentId(item)
+    const id = value.documentId(item) ?? (status?.state === 'ready' ? status.file.id : undefined)
     return id ? [[id, item] as const] : []
   }))
   function referenceLabel(reference: MaterialReference, item?: MaterialItem) {

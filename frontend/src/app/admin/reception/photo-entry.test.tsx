@@ -2,12 +2,17 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, expect, it, vi } from 'vitest'
 import { blankWorksheet } from '@/features/reception/worksheet'
 import { recognizeCapture } from '@/features/reception/recognize'
+import { ensureMaterialSources, fallbackMaterialLimits, recognizeMaterials } from '@/features/reception/materials'
 import { ReceptionDesk } from './ReceptionDesk'
 import { fetchSheet, saveSheet } from './sheets'
 
 vi.mock('./InkPad', () => ({ InkPad: ({ onChange }: Pick<Parameters<typeof import('./InkPad').InkPad>[0], 'onChange'>) =>
   <canvas aria-label="手写接单纸" onClick={event => onChange(event.currentTarget, true, [{ erase: false, points: [{ x: 1, y: 2 }] }])}/> }))
 vi.mock('@/features/reception/photo', () => ({ prepareReceptionPhoto: async (file: File) => file }))
+vi.mock('@/features/reception/materials', async original => ({
+  ...await original<typeof import('@/features/reception/materials')>(),
+  recognizeMaterials: vi.fn(), ensureMaterialSources: vi.fn(), fetchMaterialLimits: async () => fallbackMaterialLimits,
+}))
 vi.mock('@/features/reception/recognize', async original => ({
   ...await original<typeof import('@/features/reception/recognize')>(),
   recognizeCapture: vi.fn(),
@@ -132,8 +137,9 @@ it('saves revised text to the same order and keeps that version if another recog
   const latest = { ...blankWorksheet, customer: '李女士', instructions: '黑色 M 码两件' }
   vi.mocked(fetchSheet).mockResolvedValue(saved)
   vi.mocked(saveSheet).mockResolvedValue({ ...saved, ...latest, version: 'v2' })
-  vi.mocked(recognizeCapture).mockResolvedValueOnce(latest).mockRejectedValueOnce(new Error('识别超时'))
-  vi.stubGlobal('fetch', vi.fn(async () => new Response('原订单：黑色 M 码一件')))
+  vi.mocked(recognizeMaterials).mockResolvedValueOnce(latest).mockRejectedValueOnce(new Error('识别超时'))
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => url.includes('text-document')
+    ? new Response('原订单：黑色 M 码一件') : new Response(new Blob(['photo'], { type: 'image/jpeg' }))))
   render(<ReceptionDesk initialSheet="saved" />)
   fireEvent.click(await screen.findByRole('button', { name: '编辑原文' }))
   const input = await screen.findByLabelText('客户需求原文')
@@ -346,37 +352,37 @@ it('retries the stored photo in both views without replacing its source or dirty
   }
 })
 
-it('recognizes the replacement photo, saves its reference, and shows the stored original on reopen', async () => {
+it('saves consecutive photos together and shows both originals on reopen', async () => {
+  const source = { importId: 'i', documentIds: ['a', 'b'], description: '' }
   const saved = { ...blankWorksheet, id: 'saved', creationTime: new Date().toISOString(), pickupDate: null,
-    customer: 'C', stage: 'Preparing' as const, version: 'v1', sourcePhoto: { importId: 'i', documentId: 'd' } }
+    customer: 'C', stage: 'Preparing' as const, version: 'v1', materials: { ...source,
+      files: ['first.jpg', 'second.jpg'].map((name, index) => ({ id: source.documentIds[index], name, contentType: 'image/jpeg', expired: false })) } }
   vi.mocked(saveSheet).mockResolvedValue(saved)
   vi.mocked(fetchSheet).mockResolvedValue(saved)
-  vi.mocked(recognizeCapture).mockResolvedValue({ ...blankWorksheet, customer: 'C' })
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
-  vi.stubGlobal('URL', class extends URL {
-    static createObjectURL(file: File) { return 'blob:' + file.name }
-    static revokeObjectURL() {}
-  })
+  vi.mocked(recognizeMaterials).mockResolvedValue({ ...blankWorksheet, customer: 'C' })
+  vi.mocked(ensureMaterialSources).mockResolvedValue(source)
   render(<ReceptionDesk />)
   expect(screen.getByText('OtahuhuPrintingShop')).toBeVisible()
   fireEvent.click(screen.getByRole('button', { name: '新建接待工单' }))
   const camera = screen.getByLabelText('拍摄接待原稿')
   expect(camera).toHaveAttribute('capture', 'environment')
   fireEvent.change(camera, { target: { files: [new File(['a'], 'first.jpg')] } })
-  await screen.findByRole('button', { name: '重新拍照' })
-  const replacement = new File(['b'], 'second.jpg')
-  fireEvent.change(screen.getByLabelText('选择接待原稿照片'), { target: { files: [replacement] } })
-  await waitFor(() => expect(screen.getByRole('img')).toHaveAttribute('src', 'blob:second.jpg'))
-  expect(recognizeCapture).not.toHaveBeenCalled()
-  fireEvent.click(screen.getByRole('button', { name: '整理成工作单' }))
+  await screen.findByText('first.jpg')
+  const second = new File(['b'], 'second.jpg')
+  fireEvent.change(screen.getByLabelText('从相册添加接待材料'), { target: { files: [second] } })
+  expect(screen.getByText('second.jpg')).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: '生成工作单草稿' }))
   await screen.findByRole('heading', { name: '核对工作单' })
-  expect(recognizeCapture).toHaveBeenCalledWith(expect.objectContaining({ file: replacement, method: 'Upload' }), expect.anything(), expect.any(Function))
+  expect(vi.mocked(recognizeMaterials).mock.lastCall?.[0].items.map(item => [item.name, item.method]))
+    .toEqual([['first.jpg', 'Camera'], ['second.jpg', 'Upload']])
   fireEvent.click(screen.getByRole('button', { name: '保存到取货列表' }))
   await screen.findByText(/待做好 · 已保存/)
-  expect(saveSheet).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({customer:'C'}), [], undefined, saved.sourcePhoto, undefined)
+  expect(saveSheet).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({customer:'C', materials: source}), [], undefined, undefined, undefined)
   fireEvent.click(within(screen.getByRole('navigation')).getByRole('button', { name: '工单总览' }))
   fireEvent.click(screen.getByRole('button', { name: '打开已存工单' }))
-  await waitFor(() => expect(screen.getByRole('img')).toHaveAttribute('src', '/api/admin/ai-order-imports/i/documents/d/content'))
+  await screen.findByRole('button', { name: '编辑接待材料' })
+  expect(screen.getByText('first.jpg')).toBeInTheDocument()
+  expect(screen.getByText('second.jpg')).toBeInTheDocument()
 })
 
 it('explains blocked actions on both tabs when editing a saved photo worksheet', async () => {

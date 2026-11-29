@@ -24,6 +24,7 @@ public sealed class AiOrderSourceFileValidator : ITransientDependency
         {
             [".jpg"] = new("jpeg", "image/jpeg"),
             [".jpeg"] = new("jpeg", "image/jpeg"),
+            [".jfif"] = new("jpeg", "image/jpeg"),
             [".png"] = new("png", "image/png"),
             [".webp"] = new("webp", "image/webp"),
             [".pdf"] = new("pdf", "application/pdf"),
@@ -79,6 +80,9 @@ public sealed class AiOrderSourceFileValidator : ITransientDependency
             .Split(';', 2)[0]
             .Trim()
             .ToLowerInvariant();
+        if (extension.Equals(".jfif", StringComparison.OrdinalIgnoreCase) &&
+            normalizedContentType is "" or "application/octet-stream" or "image/pjpeg" or "image/jfif")
+            normalizedContentType = "image/jpeg";
         if (!string.Equals(normalizedContentType, format.ContentType, StringComparison.Ordinal) &&
             (!allowReceptionCsv || normalizedContentType is not ("" or "application/octet-stream")))
         {

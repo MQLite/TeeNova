@@ -11,6 +11,13 @@ vi.mock('@/lib/admin-client', () => ({ adminApiClient: { get: vi.fn() } }))
 
 beforeEach(() => vi.resetAllMocks())
 
+it('treats a JFIF with an unspecified browser MIME type as JPEG', () => {
+  const file = new File(['jpeg'], '原稿.JFIF')
+  const result = newMaterialItems([file], [], fallbackMaterialLimits)
+  expect(result.errors).toEqual([])
+  expect(result.items[0]).toMatchObject({ file, contentType: 'image/jpeg' })
+})
+
 it('accepts mixed files with equal names and checks the confirmed count and byte limits', () => {
   const pdf = new File(['pdf'], 'fit.pdf')
   const csv = new File(['Colour,Size'], 'size.csv', { type: 'application/vnd.ms-excel' })

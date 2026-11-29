@@ -101,7 +101,7 @@ describe('AiOrderImportIntakeClient', () => {
     expect(normalSelection).toHaveAttribute('multiple')
     expect(normalSelection).toHaveAttribute(
       'accept',
-      'image/jpeg,image/png,image/webp,application/pdf',
+      'image/jpeg,.jfif,image/png,image/webp,application/pdf',
     )
 
     expect(screen.getByText('This image appears extremely dark.')).toBeVisible()

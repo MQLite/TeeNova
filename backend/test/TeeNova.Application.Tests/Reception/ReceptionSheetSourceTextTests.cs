@@ -65,6 +65,21 @@ public class ReceptionSheetSourceTextTests
     }
 
     [Fact]
+    public async Task Adding_handwriting_to_a_saved_photo_keeps_both_originals()
+    {
+        var document = Document("image/jpeg");
+        var photo = new ReceptionPhotoSource(importId, document.Id);
+        sheet.SetSourcePhoto(photo);
+        var controller = Controller(document);
+        var input = new ReceptionSheetsController.SheetInput("Customer", "", null, "",
+            Version: sheet.ConcurrencyStamp, SourcePhoto: photo, Handwriting: [new(false, [new(10, 20)])]);
+        await Save(controller, input);
+        var reopened = await controller.Get(sheet.Id, default);
+        Assert.Equal(photo, reopened.SourcePhoto);
+        Assert.Single(reopened.Handwriting!);
+    }
+
+    [Fact]
     public async Task A_text_only_first_save_can_be_retried_then_extended_with_handwriting()
     {
         var document = Document("text/plain");

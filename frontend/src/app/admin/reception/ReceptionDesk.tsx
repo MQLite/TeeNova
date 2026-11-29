@@ -42,7 +42,7 @@ export function ReceptionDesk({ initialSheet }: { initialSheet?: string } = {}) 
   const [textMode, setTextMode] = useState(false)
   const textOriginal = useTextOriginal()
   const { openSource: openTextSource } = textOriginal
-  const materials = useReceptionMaterials()
+  const materials = useReceptionMaterials(view === 'write')
   const { openSource: openMaterialSource } = materials
   const [materialPreview, setMaterialPreview] = useState<MaterialPreviewTarget>()
   const [materialNotes, setMaterialNotes] = useState<RecognitionSourceNote[]>([])
@@ -51,9 +51,6 @@ export function ReceptionDesk({ initialSheet }: { initialSheet?: string } = {}) 
   const [captureTools, setCaptureTools] = useState<HTMLDivElement | null>(null)
   const cameraInput = useRef<HTMLInputElement>(null)
   const galleryInput = useRef<HTMLInputElement>(null)
-  useEffect(() => () => {
-    if (sourcePhotoUrl.startsWith('blob:')) URL.revokeObjectURL(sourcePhotoUrl)
-  }, [sourcePhotoUrl])
   const [hasInk, setHasInk] = useState(false)
   const [record, setRecord] = useState<SavedSheet>()
   const [initialStrokes, setInitialStrokes] = useState<Stroke[]>([])
@@ -78,6 +75,7 @@ export function ReceptionDesk({ initialSheet }: { initialSheet?: string } = {}) 
   const canvas = useRef<HTMLCanvasElement>()
   const sheetId = useRef<string>()
   const job = useRef<CaptureRequest>()
+  const legacyPhoto = useRef<CaptureRequest>()
   const controller = useRef<AbortController>()
   useEffect(() => () => controller.current?.abort(), [])
   useEffect(() => {
@@ -104,31 +102,30 @@ export function ReceptionDesk({ initialSheet }: { initialSheet?: string } = {}) 
     else setPhoto('')
     setView('review')
   }
-  async function selectPhoto(input: HTMLInputElement, method: 'Camera' | 'Upload') {
-    const original = input.files?.[0]
+  function selectPhoto(input: HTMLInputElement, method: 'Camera' | 'Upload') {
+    const files = Array.from(input.files ?? [])
     input.value = ''
-    if (!original || busy) return
-    if ((hasInk || sourcePhotoUrl) && !window.confirm('用这张照片替换当前原稿？')) return
+    void appendPhotos(files, method)
+  }
+  async function appendPhotos(originals: File[], method: 'Camera' | 'Upload') {
+    if (!originals.length || (busy && !controller.current)) return
+    controller.current?.abort()
+    controller.current = undefined
+    const attempt = openAttempt.current
     setError('')
     setBusy('正在读取照片…')
     try {
-      const file = await prepareReceptionPhoto(original)
-      const preview = URL.createObjectURL(file)
-      job.current = { key: crypto.randomUUID(), file, method }
-      strokes.current = []
-      setInitialStrokes([]); setHasInk(false); setPhoto('')
-      setPadKey(k => k + 1)
-      setSourcePhotoUrl(preview)
-      setTextMode(false)
-      setDrawing(false)
-      markDirty()
-    } catch (e) { setError(e instanceof Error ? e.message : '照片读取失败。') }
-    finally { setBusy('') }
-  }
-  function useHandwriting() {
-    if (!window.confirm('移除当前照片，改用手写接单？')) return
-    setSourcePhotoUrl(''); setError(''); markDirty()
-    job.current = undefined
+      const files: File[] = []
+      const unreadable: string[] = []
+      for (const original of originals) {
+        try { files.push(await prepareReceptionPhoto(original)) }
+        catch { unreadable.push(original.name) }
+        if (attempt !== openAttempt.current) return
+      }
+      materials.setActive(true)
+      if (files.length) addMaterials(files, method)
+      if (unreadable.length) setError('无法读取照片，请重新拍摄或选择文件：' + unreadable.join('、'))
+    } finally { if (attempt === openAttempt.current) setBusy('') }
   }
   function changeCaptureMode(useText: boolean) {
     materials.setActive(false)
@@ -137,16 +134,9 @@ export function ReceptionDesk({ initialSheet }: { initialSheet?: string } = {}) 
     setRecognitionFailed(false)
   }
   function editText(value: string) {
-    // A pending recognition may finish after the operator has corrected the source.
-    if (controller.current) {
-      controller.current.abort()
-      controller.current = undefined
-      setBusy('')
-    }
     textOriginal.edit(value)
-    setError('')
-    setRecognitionFailed(false)
-    markDirty()
+    materials.invalidateOriginals()
+    editMaterials()
   }
   function editMaterials() {
     if (controller.current) {
@@ -165,7 +155,7 @@ export function ReceptionDesk({ initialSheet }: { initialSheet?: string } = {}) 
   async function retryMaterialUpload() {
     if (busy || materials.validation || !materials.items.length) return
     const attempt = openAttempt.current
-    const batch = materials.getJob()
+    const batch = materials.combined.current ?? materials.getJob()
     setError('')
     setRecognitionFailed(false)
     setBusy('正在重新上传材料…')
@@ -173,33 +163,53 @@ export function ReceptionDesk({ initialSheet }: { initialSheet?: string } = {}) 
     catch (e) { if (openAttempt.current === attempt) setError(e instanceof Error ? e.message : '材料上传失败。') }
     finally { if (openAttempt.current === attempt) setBusy('') }
   }
-  const handwritingMode = !materials.active && !textMode && !sourcePhotoUrl
-  const canRecognize = materials.active ? materials.items.length > 0 && !materials.validation && !materials.items.some(item => item.saved?.expired)
-    : textMode ? textOriginal.valid : !!sourcePhotoUrl || (hasInk && !drawing)
+  const originalCount = Number(hasInk) + Number(textOriginal.valid) + Number(!!sourcePhotoUrl)
+  const hasMaterialInputs = !!materials.items.length || !!materials.description.trim()
+  const useBatch = hasMaterialInputs || originalCount > 1
+  const invalidTextEdit = textOriginal.edited && !textOriginal.valid &&
+    (!!textOriginal.text || !!textOriginal.source || !!record?.sourceText)
+  const canRecognize = (originalCount > 0 || materials.items.length > 0) && !drawing &&
+    !invalidTextEdit && !textOriginal.oversized && !textOriginal.loading && !textOriginal.failed && !materials.validation &&
+    !materials.items.some(item => item.saved?.expired)
+
+  async function recognitionBatch(signal: AbortSignal) {
+    if (materials.combined.current) return materials.combined.current
+    const files: File[] = []
+    if (hasInk) files.push(await snapshotInk(canvas.current))
+    if (textOriginal.valid) files.push(new File([textOriginal.text], '客户需求原文.txt', { type: 'text/plain' }))
+    if (sourcePhotoUrl) {
+      const response = await fetch(sourcePhotoUrl, { signal, cache: 'no-store' })
+      if (!response.ok) throw new Error('接待原稿照片读取失败，请重试或移除后重新添加。')
+      const blob = await response.blob()
+      const name = blob.type === 'image/png' ? '接待原稿.png' : '接待原稿.jpg'
+      files.push(new File([blob], name, { type: blob.type }))
+    }
+    signal.throwIfAborted()
+    return materials.withOriginals(files)
+  }
   async function recognize(retry = false) {
     if (!canRecognize || busy || controller.current) return
     setError('')
     setRecognitionFailed(false)
-    setBusy(materials.active ? '正在准备所选材料…' : textMode ? '准备文字原稿…' : '准备手稿…')
+    setBusy(useBatch ? '正在准备所选材料…' : textOriginal.valid ? '准备文字原稿…' : '准备手稿…')
     const token = new AbortController()
     controller.current = token
     try {
       const progress = (text: string) => { if (!token.signal.aborted) setBusy(text) }
       let result: Worksheet
       let notes: RecognitionSourceNote[] = []
-      if (materials.active) {
-        const batch = materials.getJob()
+      if (useBatch) {
+        const batch = originalCount ? await recognitionBatch(token.signal) : materials.getJob()
+        token.signal.throwIfAborted()
         const { sourceNotes, ...worksheet } = await recognizeMaterials(batch, token.signal, progress, materials.report(batch, token.signal))
         result = worksheet
         notes = sourceNotes ?? []
       } else {
-        let capture = textMode ? textOriginal.capture() : job.current
-        if (handwritingMode && !retry) capture = undefined
+        let capture = textOriginal.valid ? textOriginal.capture() : sourcePhotoUrl ? legacyPhoto.current : retry ? job.current : undefined
         if (!capture) {
-          const blob = await new Promise<Blob | null>(resolve => canvas.current!.toBlob(resolve, 'image/png'))
+          const file = await snapshotInk(canvas.current)
           token.signal.throwIfAborted()
-          if (!blob) throw new Error('无法读取手稿，请重试。')
-          capture = job.current = { key: crypto.randomUUID(), file: new File([blob], 'reception-note.png', { type: 'image/png' }) }
+          capture = job.current = { key: crypto.randomUUID(), file }
         }
         result = await recognizeCapture(capture, token.signal, progress)
       }
@@ -251,10 +261,10 @@ export function ReceptionDesk({ initialSheet }: { initialSheet?: string } = {}) 
   async function save(request: SaveRequest) {
     const revision = editRevision.current
     const handwriting = strokes.current
-    const photoCapture = sourcePhotoUrl ? job.current : undefined
+    const photoCapture = legacyPhoto.current
     const textCapture = textOriginal.edited && textOriginal.valid ? textOriginal.capture() : undefined
     const replaceMaterials = materials.edited
-    const materialBatch = replaceMaterials && materials.items.length ? materials.getJob() : undefined
+    const materialBatch = replaceMaterials && hasMaterialInputs ? materials.getJob() : undefined
     const frozenQuote = record?.printEstimate
     const keepFrozenQuote = frozenQuote && (estimate.printText === '待估价' || estimate.printText === '待核价') &&
       receptionPricingInputs(sheet.layout, sheet.instructions) === receptionPricingInputs(record.layout, record.instructions)
@@ -347,6 +357,7 @@ export function ReceptionDesk({ initialSheet }: { initialSheet?: string } = {}) 
     strokes.current = []; setInitialStrokes([]); setConflict(false); setRecovered(undefined)
     setPhoto(''); setError(''); setView('write'); setReceived(todayInAuckland())
     canvas.current = undefined; sheetId.current = undefined; job.current = undefined
+    legacyPhoto.current = undefined
     setPadKey(k => k + 1)
   }
   async function recoverFirstSave() {
@@ -396,7 +407,7 @@ export function ReceptionDesk({ initialSheet }: { initialSheet?: string } = {}) 
       setTextMode(!!next.sourceText)
       openMaterialSource(next.materials)
       setMaterialPreview(undefined); setMaterialNotes([]); resetMaterialTabs()
-      if (next.sourcePhoto) job.current = { key: crypto.randomUUID(), source: next.sourcePhoto }
+      legacyPhoto.current = next.sourcePhoto ? { key: crypto.randomUUID(), source: next.sourcePhoto } : undefined
     } catch (e) {
       if (openAttempt.current === attempt) setError(e instanceof Error ? e.message : '打开失败。')
     }
@@ -431,8 +442,6 @@ export function ReceptionDesk({ initialSheet }: { initialSheet?: string } = {}) 
   const hasContent = hasSheetContent(sheet)
   const estimate = useReceptionEstimate(sheet.layout, sheet.instructions)
   const hasOtherContent = hasContent || !!sourcePhotoUrl || !!record || textOriginal.valid || !!materials.items.length
-  const invalidTextEdit = textOriginal.edited && !textOriginal.valid &&
-    (!!textOriginal.text || !!textOriginal.source || !!record?.sourceText)
   const invalidMaterials = materials.edited ? materials.validation : ''
   const canSave = !recovered && !invalidTextEdit && !invalidMaterials && !missing.length && (hasOtherContent || hasInk || drawing)
   // Save with the newly rendered worksheet and its quote, using the usual version check.
@@ -460,6 +469,8 @@ export function ReceptionDesk({ initialSheet }: { initialSheet?: string } = {}) 
     setDrawing(false)
     setHasInk(ink)
     job.current = undefined
+    materials.invalidateOriginals()
+    setMaterialNotes([])
     markDirty()
     if (saveRequest.current?.afterStroke) {
       const request = saveRequest.current
@@ -472,13 +483,13 @@ export function ReceptionDesk({ initialSheet }: { initialSheet?: string } = {}) 
       }
     }
   }
-  const originalImage = sourcePhotoUrl || photo
-    ? <OriginalPhoto url={sourcePhotoUrl || photo} handwriting={!sourcePhotoUrl} compact />
-    : null
+  const originalImage = <>{sourcePhotoUrl && <OriginalPhoto url={sourcePhotoUrl} compact/>}
+    {photo && <OriginalPhoto url={photo} handwriting compact/>}</>
   const original = textOriginal.hasOriginal
     ? <><OriginalText value={textOriginal}/>{originalImage}</> : originalImage
   const materialSources = <MaterialSources value={materials} onPreview={setMaterialPreview}/>
-  const sourceNotes = <MaterialNotes notes={materialNotes} value={materials} onPreview={setMaterialPreview}/>
+  const noteSources = materials.combined.current ? { ...materials, items: materials.combined.current.items } : materials
+  const sourceNotes = <MaterialNotes notes={materialNotes} value={noteSources} onPreview={setMaterialPreview}/>
   const materialSelectionLocked = editsLocked && !recognizing
   return <div className="reception-desk" lang="zh-CN">
     <header className="rc-mast"><strong>OtahuhuPrintingShop</strong><span>接待工作台</span></header>
@@ -527,30 +538,37 @@ export function ReceptionDesk({ initialSheet }: { initialSheet?: string } = {}) 
           {view === 'write' && <span className="rc-sheet-state" data-tone={saveTone} aria-live="polite">{displayState}</span>}</div>
         <div className="rc-tools" ref={setCaptureTools}>
           <input ref={cameraInput} hidden type="file" aria-label="拍摄接待原稿" accept="image/*" capture="environment" onChange={e => void selectPhoto(e.currentTarget, 'Camera')} />
-          <input ref={galleryInput} hidden type="file" aria-label="选择接待原稿照片" accept="image/jpeg,image/png,image/webp" onChange={e => void selectPhoto(e.currentTarget, 'Upload')} />
+          <input ref={galleryInput} hidden type="file" aria-label="选择接待原稿照片" accept="image/jpeg,.jfif,image/png,image/webp" multiple onChange={e => void selectPhoto(e.currentTarget, 'Upload')} />
           {!materials.active && <>
-            <button disabled={!!busy} onClick={() => cameraInput.current?.click()}>{sourcePhotoUrl ? '重新拍照' : '拍照'}</button>
-            <button disabled={!!busy} onClick={() => galleryInput.current?.click()}>从相册选择</button>
+            <button disabled={!!busy || drawing} onClick={() => cameraInput.current?.click()}>{sourcePhotoUrl || materials.items.length ? '拍照追加' : '拍照'}</button>
+            <button disabled={!!busy || drawing} onClick={() => galleryInput.current?.click()}>从相册选择</button>
           </>}
           <button aria-pressed={textMode && !materials.active} disabled={!!busy || drawing} onClick={() => changeCaptureMode(true)}>粘贴文字</button>
           <button aria-pressed={materials.active} disabled={!!busy || drawing} onClick={() => {
             materials.setActive(true); setError(''); setRecognitionFailed(false)
           }}>从文件生成工作单</button>
-          {textMode || materials.active ? <button disabled={!!busy} onClick={() => changeCaptureMode(false)}>{sourcePhotoUrl ? '返回照片' : '返回手写'}</button>
-            : sourcePhotoUrl && <button disabled={!!busy} onClick={useHandwriting}>改用手写</button>}
+          {(textMode || materials.active) && <button disabled={!!busy} onClick={() => changeCaptureMode(false)}>返回手写</button>}
         </div>
+        {useBatch && <p>本次一起识别：{[hasInk && '手写原稿', textOriginal.valid && '客户需求原文', sourcePhotoUrl && '接待原稿照片',
+          materials.items.length > 0 && `${materials.items.length} 份文件或照片`, materials.description.trim() && '补充描述'].filter(Boolean).join('、')}</p>}
         {materials.active && view === 'write' && <ReceptionMaterialsEditor value={materials} disabled={materialSelectionLocked}
-          onAdd={addMaterials} onRemove={key => { materials.remove(key); editMaterials() }}
+          onAdd={(files, method) => method === 'Camera' ? void appendPhotos(files, method) : addMaterials(files, method)}
+          onRemove={key => { materials.remove(key); editMaterials() }}
           onNote={note => { materials.setNote(note); editMaterials() }} onPreview={setMaterialPreview} onRetry={() => void retryMaterialUpload()}/>}
         {!materials.active && textMode && view === 'write' && <TextEditor value={textOriginal} onChange={editText} disabled={editsLocked && !recognizing}/>}
         {!materials.active && textMode && invalidTextEdit && !textOriginal.text.trim() && <p className="rc-error">请填写文字原稿后保存。</p>}
         {!materials.active && textMode && textOriginal.edited && dirty && record?.sourceText && <button disabled={!!busy}
-          onClick={() => { openTextSource(record.sourceText) }}>恢复已保存的原文</button>}
-        <div hidden={textMode || materials.active}>{sourcePhotoUrl ? <OriginalPhoto url={sourcePhotoUrl} /> : <InkPad key={padKey} toolbarHost={view === 'write' && !textMode && !materials.active ? captureTools : null}
+          onClick={() => { openTextSource(record.sourceText); materials.invalidateOriginals(); editMaterials() }}>恢复已保存的原文</button>}
+        <div hidden={textMode || materials.active}>{sourcePhotoUrl && <><OriginalPhoto url={sourcePhotoUrl}/>
+          <button disabled={!!busy} onClick={() => {
+            if (!window.confirm('移除这张接待原稿照片？')) return
+            legacyPhoto.current = undefined; setSourcePhotoUrl(''); materials.invalidateOriginals(); editMaterials()
+          }}>移除原稿照片</button></>}
+          <InkPad key={padKey} toolbarHost={view === 'write' && !textMode && !materials.active ? captureTools : null}
           initialStrokes={initialStrokes} onReady={ready} disabled={editsLocked} onStrokeStart={() => {
             setDrawing(true)
             markDirty()
-          }} onChange={inkChanged}/>}</div>
+          }} onChange={inkChanged}/></div>
         <fieldset disabled={editsLocked}><SheetAmounts sheet={sheet} onChange={edit} estimate={estimate}/></fieldset>
         {missing.length > 0 && <p className="rc-error" role="status">请到「核对工作单」补填{missing.join('、')}后保存。</p>}
         <div className="rc-actions rc-end">
@@ -631,6 +649,13 @@ export function ReceptionDesk({ initialSheet }: { initialSheet?: string } = {}) 
 }
 
 const ignoreInk = () => {}
+
+async function snapshotInk(canvas?: HTMLCanvasElement) {
+  if (!canvas) throw new Error('无法读取手稿，请重试。')
+  const blob = await new Promise<Blob | null>(done => canvas.toBlob(done, 'image/png'))
+  if (!blob) throw new Error('无法读取手稿，请重试。')
+  return new File([blob], '手写原稿.png', { type: 'image/png' })
+}
 
 function OriginalPhoto({ url, handwriting = false, compact = false }: { url: string; handwriting?: boolean; compact?: boolean }) {
   const [failed, setFailed] = useState('')
