@@ -61,6 +61,26 @@ function DetailRows({section}: {section: GarmentSection}) {
 }
 
 export function CombinedGarmentTable({sections, catalogue}: {sections: GarmentSection[]; catalogue?: EstimateCatalogue}) {
+  const separate = sections.find(section => section.label === '单独统计')
+  const garments = sections.filter(section => section !== separate)
+  return <>
+    {garments.length > 0 && <GarmentQuantityTable sections={garments} mixedProducts={!!separate} catalogue={catalogue}/>}
+    {separate?.groups.map(({group, index, label}) => <section key={index} className="rc-tables">
+      <table><caption>{label}</caption>
+        <thead><tr><th scope="col">颜色</th><th scope="col">规格</th><th scope="col">数量</th></tr></thead>
+        <tbody>{group.rows.map((row, i) => <tr key={i}>
+          <td>{row.colour || '—'}</td><td>{row.size || '—'}</td><td>{row.quantity ?? '待核'}</td>
+        </tr>)}<tr className="rc-total"><th scope="row" colSpan={2}>小计</th><td>{count(group.rows)}</td></tr></tbody>
+      </table>
+      {!!group.prints?.length && <p>印花　{printRequirements(group, catalogue)}</p>}
+      {group.notes && <p className="rc-group-note">{group.notes}</p>}
+    </section>)}
+  </>
+}
+
+function GarmentQuantityTable({sections, mixedProducts, catalogue}: {
+  sections: GarmentSection[]; mixedProducts: boolean; catalogue?: EstimateCatalogue
+}) {
   const mixedAudience = sections[0]?.label === '成人' && sections[1]?.label === '童装'
   const matrices = sections.map(section => !mixedAudience && section.groups.some(({group}) => group.presentation === 'rows')
     ? null : garmentSizeMatrix(section))
@@ -76,7 +96,7 @@ export function CombinedGarmentTable({sections, catalogue}: {sections: GarmentSe
       {sections.map((section, index) => useMatrix
         ? <MatrixRows key={section.label} section={section} matrix={matrices[index]!} width={width}/>
         : <DetailRows key={section.label} section={section}/>)}
-      <tbody><tr className="rc-total"><th scope="row" colSpan={totalsByColour ? 1 : width + 1}>整单合计</th>
+      <tbody><tr className="rc-total"><th scope="row" colSpan={totalsByColour ? 1 : width + 1}>{mixedProducts ? '服装合计' : '整单合计'}</th>
         {totalsByColour && totalsByColour.map((total, index) => <td key={index}>{total}</td>)}
         <td>{groupCount(allGroups.map(({group}) => group))}</td></tr></tbody>
     </table>

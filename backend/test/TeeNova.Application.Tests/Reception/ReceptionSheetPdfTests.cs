@@ -217,6 +217,33 @@ public sealed class ReceptionSheetPdfTests
     }
 
     [Fact]
+    public void Counts_badges_and_cards_separately_from_garments()
+    {
+        ReceptionGarmentGroup Group(string heading, int? quantity) =>
+            new(heading, "rows", "", [new("", "", quantity)]);
+        var groups = new[] { Group("Badge", 30), Group("成人 T恤", 5), Group("Business Cards", null) };
+        var pages = ReceptionSheetPdfLayout.Build(Snapshot() with { Layout = new("混合工单", groups) });
+        var rows = pages.SelectMany(p => p.Lines.GroupBy(l => l.Y).Select(r => r.Select(l => l.Text).ToArray()));
+        Assert.Contains(rows, row => row.First() == "服装合计" && row.Last() == "5");
+        Assert.Contains(rows, row => row.First() == "#1 小计" && row.Last() == "30");
+        Assert.Contains(rows, row => row.First() == "#3 小计" && row.Last() == "待核");
+    }
+
+    [Fact]
+    public void Prints_only_group_subtotals_for_an_entirely_separate_order()
+    {
+        var groups = new ReceptionGarmentGroup[] {
+            new("名片", "rows", "", [new("", "", 0)]),
+            new("Custom item", "rows", "", [new("", "", 9)], SeparateQuantity: true)
+        };
+        var pages = ReceptionSheetPdfLayout.Build(Snapshot() with { Layout = new("工单", groups) });
+        var rows = pages.SelectMany(p => p.Lines.GroupBy(l => l.Y).Select(r => r.Select(l => l.Text).ToArray()));
+        Assert.DoesNotContain(rows, row => row.Contains("总件数") || row.Contains("服装合计"));
+        Assert.Contains(rows, row => row.First() == "#1 小计" && row.Last() == "0");
+        Assert.Contains(rows, row => row.First() == "#2 小计" && row.Last() == "9");
+    }
+
+    [Fact]
     public async Task Rejects_a_successful_response_without_a_pdf_citation()
     {
         using var responses = new OpenAiHandler("""{"status":"completed","output":[]}""");

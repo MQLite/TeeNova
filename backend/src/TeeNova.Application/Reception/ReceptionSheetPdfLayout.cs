@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text;
-using System.Text.RegularExpressions;
 
 namespace TeeNova.Reception;
 
@@ -59,10 +58,9 @@ internal sealed partial class ReceptionSheetPdfLayout
     public static IReadOnlyList<ReceptionPdfPage> Build(ReceptionSheetPdfSnapshot snapshot)
     {
         var groups = snapshot.Layout?.Groups ?? [];
-        var hasGarmentDetails = groups.Any(group =>
-            !Regex.IsMatch(group.Heading, @"\bbanners?\b|横幅|横额|旗帜", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant) &&
+        var hasQuantityDetails = groups.Any(group => CountsSeparately(group) ||
             group.Rows.Any(row => row.Quantity.HasValue || !string.IsNullOrWhiteSpace(row.Colour) || !string.IsNullOrWhiteSpace(row.Size)));
-        var standard = groups.Length > 1 || hasGarmentDetails ? null :
+        var standard = groups.Length > 1 || hasQuantityDetails ? null :
             new ReceptionSheetPdfLayout(snapshot, Density.Standard)._pages;
         if (standard?.Count == 1) return standard;
         var compact = new ReceptionSheetPdfLayout(snapshot, Density.Compact)._pages;

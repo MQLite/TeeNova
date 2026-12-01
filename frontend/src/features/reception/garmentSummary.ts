@@ -1,10 +1,10 @@
-import type { GarmentGroup, PrintLayout, SizeRow } from './worksheet'
+import { countsSeparately, type GarmentGroup, type PrintLayout, type SizeRow } from './worksheet'
 
-type Audience = '成人' | '童装' | '其他'
-const bannerHeading = /\bbanners?\b|横幅|横额|旗帜/i
+type Audience = '成人' | '童装' | '其他' | '单独统计'
 
 function audience(group: GarmentGroup): Audience {
-  if (group.pricingKind === 'unlinked' || bannerHeading.test(group.heading)) return '其他'
+  if (countsSeparately(group)) return '单独统计'
+  if (group.pricingKind === 'unlinked') return '其他'
   if (group.pricingKind) {
     return group.pricingKind === 'kidsTee' || group.pricingKind === 'kidsHoodie' ? '童装' : '成人'
   }
@@ -17,9 +17,9 @@ function audience(group: GarmentGroup): Audience {
 type IndexedGroup = {group: GarmentGroup; index: number; label: string}
 
 export function garmentSections(layout?: PrintLayout | null) {
-  if (!layout?.groups.some(group => !bannerHeading.test(group.heading) &&
+  if (!layout?.groups.some(group => countsSeparately(group) ||
     group.rows.some(row => row.quantity != null || row.colour.trim() || row.size.trim()))) return null
-  const buckets: Record<Audience, IndexedGroup[]> = {'成人': [], '童装': [], '其他': []}
+  const buckets: Record<Audience, IndexedGroup[]> = {'成人': [], '童装': [], '其他': [], '单独统计': []}
   layout.groups.forEach((group, index) => {
     const heading = group.heading.trim()
     const duplicate = layout.groups.some((other, i) => i !== index && other.heading.trim() === heading)

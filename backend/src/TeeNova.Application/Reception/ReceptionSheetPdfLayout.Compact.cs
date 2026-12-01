@@ -20,10 +20,14 @@ internal sealed partial class ReceptionSheetPdfLayout
         if (sheet.Layout?.Groups is not { Length: > 0 } groups) return;
 
         Rule();
-        var entries = groups.SelectMany((group, i) => group.Rows.Select(row => new Entry(i + 1, row))).ToArray();
+        var garments = new List<Entry>();
+        var separate = new List<(int Number, ReceptionGarmentGroup Group)>();
         foreach (var (group, i) in groups.Select((group, i) => (group, i + 1)))
         {
             var title = $"#{i} {Inline(group.Heading)}";
+            var independent = CountsSeparately(group);
+            if (independent) separate.Add((i, group));
+            else garments.AddRange(group.Rows.Select(row => new Entry(i, row)));
             var prints = group.Prints switch
             {
                 null => "印花规格待确认",
@@ -31,22 +35,39 @@ internal sealed partial class ReceptionSheetPdfLayout
                 _ => string.Join("、", group.Prints.Select(p =>
                     $"{Value(Area(p.Area), "位置待确认")}（{Value(p.Size, "大小待确认")}）"))
             };
-            var description = $"{title}（{Total(group.Rows)} 件） · {prints}";
+            var description = $"{title}（{Total(group.Rows)}{(independent ? "" : " 件")}）";
+            if (!independent || group.Prints is { Length: > 0 }) description += $" · {prints}";
             if (!string.IsNullOrWhiteSpace(group.Notes)) description += $" · {group.Notes}";
             Flow(description, title);
         }
 
-        var sections = entries.GroupBy(entry => Audience(groups[entry.Group - 1]))
+        var sections = garments.GroupBy(entry => Audience(groups[entry.Group - 1]))
             .ToDictionary(s => s.Key, s => s.ToArray());
         var aligned = MatchingColumns(sections, groups);
         foreach (var (audience, rows) in sections)
             GarmentSection(audience, rows, aligned.GetValueOrDefault(audience), groups);
 
-        if (_y + LineHeight > LastBodyBaseline) Continue("服装明细");
-        Cells(["总件数", Total(entries.Select(e => e.Row))], i => i switch
-            { 0 => Margin + 8, 1 => Right - 65, _ => Right }, true);
-        _y += 8;
+        if (garments.Count > 0)
+        {
+            if (_y + LineHeight > LastBodyBaseline) Continue("服装明细");
+            Cells([separate.Count > 0 ? "服装合计" : "总件数", Total(garments.Select(e => e.Row))], i => i switch
+                { 0 => Margin + 8, 1 => Right - 65, _ => Right }, true);
+            _y += 8;
+        }
+        foreach (var (number, group) in separate)
+        {
+            var rows = group.Rows.Select(row => new TableRow([Inline(Value(row.Colour, "—")),
+                Inline(Value(row.Size, "—")), Quantity(row.Quantity)])).ToList();
+            rows.Add(new([$"#{number} 小计", "", Total(group.Rows)], true));
+            double[] widths = [Margin + 8, 269, Right - 65, Right];
+            CompactTable($"单独统计 · #{number}", ["颜色", "规格", "数量"], rows, i => widths[i]);
+        }
     }
+
+    private static bool CountsSeparately(ReceptionGarmentGroup group) => group.SeparateQuantity ??
+        Regex.IsMatch(group.Heading.Split('|', '｜')[0],
+            @"(?<![a-z0-9])(?:badges?|business[\s-]*cards?|banners?|stickers?|labels?|signage)(?![a-z0-9])|徽章|胸章|胸牌|名片|横幅|横额|旗帜|贴纸|标签|标牌",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     private static string Audience(ReceptionGarmentGroup group) => group.PricingKind switch
     {
@@ -115,7 +136,7 @@ internal sealed partial class ReceptionSheetPdfLayout
                 Inline(Value(e.Row.Size, "未注明")), Quantity(e.Row.Quantity)])).ToList();
             rows.Add(new([$"{audience}小计", "", "", Total(entries.Select(e => e.Row))], true));
             double[] widths = [Margin + 8, 126, 325, Right - 65, Right];
-            CompactTable(audience, ["分组", "衣服颜色", "尺码", "数量（件）"], rows, i => widths[i]);
+            CompactTable($"服装明细 · {audience}", ["分组", "衣服颜色", "尺码", "数量（件）"], rows, i => widths[i]);
             return;
         }
 
@@ -151,12 +172,11 @@ internal sealed partial class ReceptionSheetPdfLayout
             columnEntries.Contains(c) ? Total(columnEntries[c]) : "—"))
             .Append(Total(entries.Select(e => e.Row))).ToArray(), true));
         double ColumnX(int i) => i == 0 ? first : i == headers.Length ? Right : first + 64 + (i - 1) * width;
-        CompactTable(audience, headers, grid, ColumnX);
+        CompactTable($"服装明细 · {audience}", headers, grid, ColumnX);
     }
 
-    private void CompactTable(string audience, string[] headers, List<TableRow> rows, Func<int, double> x)
+    private void CompactTable(string title, string[] headers, List<TableRow> rows, Func<int, double> x)
     {
-        var title = $"服装明细 · {audience}";
         var header = Bands(headers);
         var headerHeight = header.Max(band => band.Length) * LineHeight;
         var first = true;

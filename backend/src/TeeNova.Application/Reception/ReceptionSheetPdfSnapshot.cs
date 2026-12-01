@@ -16,7 +16,7 @@ public sealed record ReceptionSheetPdfSnapshot(
     string? PrintEstimate,
     ReceptionPayment[]? Payments = null)
 {
-    public const string TemplateVersion = "reception-a4-v2";
+    public const string TemplateVersion = "reception-a4-v3";
     private static readonly TimeZoneInfo Auckland = TimeZoneInfo.FindSystemTimeZoneById("Pacific/Auckland");
 
     public static ReceptionSheetPdfSnapshot FromSheet(ReceptionSheet sheet)

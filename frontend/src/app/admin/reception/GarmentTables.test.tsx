@@ -18,6 +18,16 @@ function rowValues(table: HTMLElement, label: string) {
   return within(header.closest('tr')!).getAllByRole('cell').map(cell => cell.textContent?.trim())
 }
 
+it('counts garments, badges and business cards independently, including pending quantities', () => {
+  const other = (heading: string, quantity: number | null): GarmentGroup => ({
+    ...adult, heading, pricingKind: undefined, rows: [{colour: '', size: '', quantity}],
+  })
+  render(<GarmentTables layout={{...layout, groups: [other('Badge', 30), adult, other('Business Cards', null)]}}/>)
+  expect(rowValues(screen.getByRole('table', {name: '服装数量明细（件）'}), '服装合计')).toEqual(['5'])
+  expect(rowValues(screen.getByRole('table', {name: 'Badge'}), '小计')).toEqual(['30'])
+  expect(rowValues(screen.getByRole('table', {name: 'Business Cards'}), '小计')).toEqual(['待核'])
+})
+
 it.each([
   {groups: [adult, orange], subtotal: '成人小计', total: '8'},
   {groups: [child], subtotal: '童装小计', total: '2'},

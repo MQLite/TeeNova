@@ -29,6 +29,19 @@ it('keeps a blank garment row editable and displays the summary once a size is e
   expect(screen.getByRole('row', {name: /整单合计/})).toHaveTextContent('待核')
 })
 
+it('lets the operator count a custom group independently and preserves its rows', () => {
+  function Editor() {
+    const [draft, setDraft] = useState(layout)
+    return <GarmentEditor layout={draft} onChange={setDraft}/>
+  }
+  render(<Editor/>)
+  fireEvent.click(screen.getByRole('button', {name: '编辑服装明细'}))
+  fireEvent.click(within(screen.getByRole('region', {name: sibling.heading})).getByLabelText('数量单独统计'))
+  fireEvent.click(screen.getByRole('button', {name: '查看合并清单'}))
+  expect(screen.getByRole('row', {name: '服装合计 7'})).toBeVisible()
+  expect(within(screen.getByRole('table', {name: sibling.heading})).getByRole('row', {name: '小计 7'})).toBeVisible()
+})
+
 it('keeps group metadata and one editable blank row after removing the final size', () => {
   const changed = vi.fn()
   function Editor() {

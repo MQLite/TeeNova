@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { emptyRecognitionValue, recognitionLabels, type RecognitionDifference, type RecognitionField } from '@/features/reception/mergeRecognition'
 import { garments } from '@/features/reception/estimate'
+import { countsSeparately } from '@/features/reception/worksheet'
 import type { QuantityReview } from '@/features/reception/materialQuantityReview'
 import { MaterialTabs, useMaterialTabs } from './ReceptionMaterials'
 import { displayPayment } from './SheetAmounts'
@@ -10,6 +11,7 @@ export function WorksheetValue({ value }: { value: RecognitionDifference['curren
   if (!Array.isArray(value)) return <span>{value}</span>
   return <ul>{value.map((group, index) => 'method' in group ? <li key={index}>{displayPayment(group)}</li> : <li key={index}>
     <strong>{group.heading}</strong>
+    {countsSeparately(group) && <div>数量单独统计</div>}
     <div>{group.presentation === 'matrix' ? '颜色 × 尺码' : '逐行明细'} · {group.pricingKind === 'unlinked'
       ? '单独报价' : group.pricingKind ? garments[group.pricingKind] : '按服装描述估价'}</div>
     {group.rows.map((row, i) => <div key={i}>{row.colour || '未注明颜色'} / {row.size || '未注明尺码'} / {row.quantity ?? '待核'} 件</div>)}

@@ -1,5 +1,6 @@
 export interface SizeRow { colour: string; size: string; quantity: number | null }
 export interface GarmentGroup {
+  separateQuantity?: boolean | null
   pricingKind?: 'tee' | 'hoodie' | 'kidsTee' | 'kidsHoodie' | 'unlinked' | null
   prints?: {area: string; size: string}[] | null
   heading: string
@@ -7,6 +8,12 @@ export interface GarmentGroup {
   rows: SizeRow[]
   notes: string
 }
+export function countsSeparately(group: GarmentGroup) {
+  // Older worksheets identify the product before the optional "| design" suffix.
+  const product = group.heading.split(/[|｜]/, 1)[0]
+  return group.separateQuantity ?? /(?<![a-z0-9])(?:badges?|business[\s-]*cards?|banners?|stickers?|labels?|signage)(?![a-z0-9])|徽章|胸章|胸牌|名片|横幅|横额|旗帜|贴纸|标签|标牌/i.test(product)
+}
+
 export interface PrintLayout { title: string; groups: GarmentGroup[] }
 export const paymentMethods = ['EFTPOS', 'Cash', 'Transfer'] as const
 export const maxWorksheetPayments = 40

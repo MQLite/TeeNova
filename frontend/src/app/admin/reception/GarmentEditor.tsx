@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { missingSheetHeadings, totalPieces, type GarmentGroup, type PrintLayout, type SizeRow } from '@/features/reception/worksheet'
+import { countsSeparately, missingSheetHeadings, totalPieces, type GarmentGroup, type PrintLayout, type SizeRow } from '@/features/reception/worksheet'
 import { garmentSections } from '@/features/reception/garmentSummary'
 import { defaultDoubleSidedPrintSize, garmentKind, garmentOnlyLabel, garments, type EstimateCatalogue } from '@/features/reception/estimate'
 import { CombinedGarmentTable, printRequirements } from './GarmentTables'
@@ -82,7 +82,9 @@ export function GarmentEditor({layout, catalogue, onChange}: {
             update(i, {rows: g.rows.length === 1 ? [emptyRow()] : g.rows.filter((_, k) => k !== j)})}>×</button></td>
         </tr>)}</tbody></table>
       <div className="rc-actions rc-group-actions"><button disabled={g.rows.length >= 300 || count >= 500} onClick={() => update(i, {rows:[...g.rows, emptyRow()]})}>添加尺码</button>
-        <strong>合计　{totalPieces(g.rows) ?? '待核'}{totalPieces(g.rows) !== null && ' 件'}</strong>
+        <strong>合计　{totalPieces(g.rows) ?? '待核'}{!countsSeparately(g) && totalPieces(g.rows) !== null && ' 件'}</strong>
+        <label className="rc-touch"><input type="checkbox" checked={countsSeparately(g)}
+          onChange={e => update(i, {separateQuantity: e.target.checked})}/>数量单独统计</label>
         {garmentKind(g) !== 'unlinked' && (g.prints?.length === 0 ? <small>{garmentOnlyLabel}</small> :
           <button type="button" onClick={() => selectGarmentOnly(i)}>选择{garmentOnlyLabel}</button>)}
         <button type="button" onClick={() => removeGroup(i)}>删除整个分组</button>
