@@ -159,8 +159,9 @@ it.each(['saved', 'first draft'])('replaces the %s with the revised material bat
   const rows = [{ colour: 'Black', size: 'M', quantity: 8 }, { colour: 'Black', size: 'L', quantity: 6 }]
   const group = { heading: 'Tee', notes: '', presentation: 'rows' as const, rows }
   const first = { ...blankWorksheet, customer: 'Mina', pickupDate: '2026-12-03', totalPrice: 125,
+    payments: [{ amount: 20, method: 'Cash' as const }, { amount: 15, method: 'Transfer' as const }],
     layout: { title: '工作单', groups: [group] } }
-  const revised = { ...blankWorksheet, layout: { title: '工作单', groups: [{ ...group, rows: [{ ...rows[0], quantity: null }, rows[1]] }] } }
+  const revised = { ...blankWorksheet, payments: [], layout: { title: '工作单', groups: [{ ...group, rows: [{ ...rows[0], quantity: null }, rows[1]] }] } }
   if (previous === 'saved') {
     vi.mocked(fetchSheet).mockResolvedValue({ ...saved, ...first })
     render(<ReceptionDesk initialSheet={saved.id} />)
@@ -177,14 +178,16 @@ it.each(['saved', 'first draft'])('replaces the %s with the revised material bat
   fireEvent.click(screen.getByRole('button', {name: '重新识别并覆盖工单'}))
   fireEvent.click(await screen.findByRole('button', {name: '编辑服装明细'}))
   expect(screen.getByLabelText('客户姓名')).toHaveValue('')
-  expect(screen.getByLabelText('预计可取日期')).toHaveValue('')
+  expect(screen.getByLabelText('预计可取日期')).toHaveValue(first.pickupDate)
+  expect(screen.getByRole('textbox', { name: '第 1 笔实付金额（NZD）' })).toHaveValue('20.00')
+  expect(screen.getByRole('textbox', { name: '第 2 笔实付金额（NZD）' })).toHaveValue('15.00')
   expect(screen.getByLabelText('本组制作要求')).toHaveValue('')
   expect(screen.getByLabelText('第1行数量')).toHaveValue('')
   expect(screen.getByLabelText('第2行数量')).toHaveValue('6')
   expect(screen.getByRole('textbox', {name: '总价（NZD）'})).toHaveValue('')
   if (previous === 'saved') {
     await waitFor(() => expect(saveSheet).toHaveBeenCalledWith(saved.id, expect.objectContaining({
-      ...revised, payments: [], materials: source, replaceMaterials: true,
+      ...revised, pickupDate: first.pickupDate, payments: first.payments, materials: source, replaceMaterials: true,
     }), [], saved.version, undefined, undefined))
   } else expect(saveSheet).not.toHaveBeenCalled()
 })
@@ -268,7 +271,7 @@ it('clears withdrawn fields even when replacement files were saved before recogn
   fireEvent.click(screen.getByRole('button', { name: '保存修改' }))
   await screen.findByText(/待做好 · 已保存/)
   fireEvent.click(screen.getByRole('button', {name: '重新识别并覆盖工单'}))
-  expect(await screen.findByLabelText('预计可取日期')).toHaveValue('')
+  expect(await screen.findByLabelText('预计可取日期')).toHaveValue(before.pickupDate)
   expect(screen.getByRole('textbox', {name: '总价（NZD）'})).toHaveValue('')
   await waitFor(() => expect(saveSheet).toHaveBeenCalledTimes(2))
   expect(vi.mocked(saveSheet).mock.lastCall?.[3]).toBe('v2')

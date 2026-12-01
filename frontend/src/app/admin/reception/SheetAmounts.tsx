@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { formatPaymentAmount } from '@/lib/money'
-import { paymentMethods, type Worksheet, type WorksheetPayment } from '@/features/reception/worksheet'
+import { maxWorksheetPayments, paymentMethods, type Worksheet, type WorksheetPayment } from '@/features/reception/worksheet'
 
 export const displayAmount = (value?: number | null) => value == null ? '未填写' : formatPaymentAmount(value)
 export const displayPayment = (p: WorksheetPayment) => `${p.method || '方式待核'} · ${displayAmount(p.amount)}`
@@ -39,7 +39,7 @@ export function SheetAmounts({sheet, onChange, estimate}: {sheet: Worksheet;
         </select></label>
         <button type="button" onClick={() => onChange('payments', payments.filter((_, index) => i !== index))}>移除第 {i + 1} 笔付款</button>
       </div>)}
-      {payments.length < 40 && <button type="button" onClick={() => onChange('payments', [...payments, {amount: null, method: ''}])}>添加已付款项</button>}
+      {payments.length < maxWorksheetPayments && <button type="button" onClick={() => onChange('payments', [...payments, {amount: null, method: ''}])}>添加已付款项</button>}
     </fieldset>
   </div>
 }

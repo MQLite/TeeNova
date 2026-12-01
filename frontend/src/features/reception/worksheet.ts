@@ -9,7 +9,19 @@ export interface GarmentGroup {
 }
 export interface PrintLayout { title: string; groups: GarmentGroup[] }
 export const paymentMethods = ['EFTPOS', 'Cash', 'Transfer'] as const
+export const maxWorksheetPayments = 40
 export interface WorksheetPayment { amount: number | null; method: typeof paymentMethods[number] | '' }
+
+export function appendRecognizedPayments(current: readonly WorksheetPayment[], recognized: readonly WorksheetPayment[]) {
+  const payments = [...current]
+  for (const payment of recognized) {
+    if (!payments.some(existing => existing.amount === payment.amount && existing.method === payment.method)) {
+      payments.push(payment)
+    }
+  }
+  return payments
+}
+
 export interface Worksheet {
   customer: string
   phone: string

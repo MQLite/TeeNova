@@ -4,7 +4,7 @@ import { DeleteSheetButton } from './DeleteSheetButton'
 import { GmailArtwork } from './GmailArtwork'
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
-import { blankWorksheet, hasSheetContent, missingSheetHeadings, todayInAuckland, type Worksheet } from '@/features/reception/worksheet'
+import { appendRecognizedPayments, blankWorksheet, hasSheetContent, maxWorksheetPayments, missingSheetHeadings, todayInAuckland, type Worksheet } from '@/features/reception/worksheet'
 import { ensureCaptureSource, recognizeCapture, type CaptureRequest } from '@/features/reception/recognize'
 import { prepareReceptionPhoto } from '@/features/reception/photo'
 import { ensureMaterialSources, recognizeMaterials, type MaterialItem, type RecognitionSourceNote } from '@/features/reception/materials'
@@ -215,8 +215,11 @@ export function ReceptionDesk({ initialSheet }: { initialSheet?: string } = {}) 
       }
       if (token.signal.aborted) return
       setMaterialNotes(notes)
-      // The save endpoint preserves old payments when the field is omitted.
-      setSheet({...result, payments: result.payments ?? []})
+      setSheet(current => ({
+        ...result,
+        pickupDate: result.pickupDate || current.pickupDate,
+        payments: appendRecognizedPayments(current.payments ?? [], result.payments ?? []),
+      }))
       markDirty()
       if (record) recognitionSaveRevision.current = editRevision.current
       review()
@@ -443,7 +446,9 @@ export function ReceptionDesk({ initialSheet }: { initialSheet?: string } = {}) 
   const estimate = useReceptionEstimate(sheet.layout, sheet.instructions)
   const hasOtherContent = hasContent || !!sourcePhotoUrl || !!record || textOriginal.valid || !!materials.items.length
   const invalidMaterials = materials.edited ? materials.validation : ''
-  const canSave = !recovered && !invalidTextEdit && !invalidMaterials && !missing.length && (hasOtherContent || hasInk || drawing)
+  const tooManyPayments = (sheet.payments?.length ?? 0) > maxWorksheetPayments
+  const validForSave = !invalidTextEdit && !invalidMaterials && !tooManyPayments && !missing.length
+  const canSave = !recovered && validForSave && (hasOtherContent || hasInk || drawing)
   // Save with the newly rendered worksheet and its quote, using the usual version check.
   useEffect(() => {
     if (recognitionSaveRevision.current === undefined) return
@@ -475,7 +480,7 @@ export function ReceptionDesk({ initialSheet }: { initialSheet?: string } = {}) 
     if (saveRequest.current?.afterStroke) {
       const request = saveRequest.current
       request.afterStroke = false
-      if (!invalidTextEdit && !invalidMaterials && !missing.length && (hasOtherContent || ink)) void save(request)
+      if (validForSave && (hasOtherContent || ink)) void save(request)
       else {
         saveRequest.current = undefined
         setSaveState('idle')
@@ -592,6 +597,7 @@ export function ReceptionDesk({ initialSheet }: { initialSheet?: string } = {}) 
         {pdfError && <p className="rc-error" role="alert">{pdfError}{!dirty && <button type="button"
           disabled={!!busy || pdfPending} onClick={() => requestSave(true)}>重试生成 PDF</button>}</p>}
         {missing.length > 0 && <p className="rc-error" role="status">请补填{missing.join('、')}后保存或打印。</p>}
+        {tooManyPayments && <p className="rc-error" role="status">付款记录最多可保存 {maxWorksheetPayments} 笔，当前有 {sheet.payments?.length} 笔。请核对后再保存。</p>}
         {invalidTextEdit && <p className="rc-error">请到「接单录入」修改文字原稿后保存。</p>}
         {invalidMaterials && <p className="rc-error">{invalidMaterials}</p>}
         {!!materials.items.length && <MaterialTabs tabs={materialTabs}/>}

@@ -136,7 +136,7 @@ it('saves revised text to the same order and keeps that version if another recog
   const saved = { ...savedPhotoSheet, sourceText: { importId: 'text-import', documentId: 'text-document' } }
   const latest = { ...blankWorksheet, customer: '李女士', instructions: '黑色 M 码两件' }
   vi.mocked(fetchSheet).mockResolvedValue(saved)
-  vi.mocked(saveSheet).mockResolvedValue({ ...saved, ...latest, version: 'v2' })
+  vi.mocked(saveSheet).mockResolvedValue({ ...saved, ...latest, pickupDate: saved.pickupDate, version: 'v2' })
   vi.mocked(recognizeMaterials).mockResolvedValueOnce(latest).mockRejectedValueOnce(new Error('识别超时'))
   vi.stubGlobal('fetch', vi.fn(async (url: string) => url.includes('text-document')
     ? new Response('原订单：黑色 M 码一件') : new Response(new Blob(['photo'], { type: 'image/jpeg' }))))
@@ -145,7 +145,7 @@ it('saves revised text to the same order and keeps that version if another recog
   const input = await screen.findByLabelText('客户需求原文')
   fireEvent.change(input, { target: { value: '李女士：更正为黑色 M 码两件' } })
   fireEvent.click(screen.getByRole('button', { name: '重新识别并覆盖工单' }))
-  await waitFor(() => expect(saveSheet).toHaveBeenCalledWith(saved.id, expect.objectContaining({ ...latest, payments: [] }),
+  await waitFor(() => expect(saveSheet).toHaveBeenCalledWith(saved.id, expect.objectContaining({ ...latest, pickupDate: saved.pickupDate, payments: [] }),
     [], saved.version, saved.sourcePhoto, { importId: 'i', documentId: 'd' }))
   fireEvent.click(screen.getByRole('button', { name: '编辑原文' }))
   fireEvent.click(screen.getByRole('button', { name: '重新识别并覆盖工单' }))
@@ -155,7 +155,7 @@ it('saves revised text to the same order and keeps that version if another recog
   expect(saveSheet).toHaveBeenCalledTimes(1)
 })
 
-it('lets staff clear a previously recognized pickup date after the customer withdraws it', async () => {
+it('keeps the pickup date on a draft when the revised text gives no definite date', async () => {
   vi.spyOn(window, 'confirm').mockReturnValue(true)
   vi.mocked(recognizeCapture)
     .mockResolvedValueOnce({ ...blankWorksheet, pickupDate: '2026-11-28' })
@@ -167,7 +167,7 @@ it('lets staff clear a previously recognized pickup date after the customer with
   fireEvent.click(screen.getByRole('button', { name: '编辑原文' }))
   fireEvent.change(screen.getByLabelText('客户需求原文'), { target: { value: '更正：周末取，日期再定。' } })
   fireEvent.click(screen.getByRole('button', { name: '重新识别并覆盖工单' }))
-  expect(await screen.findByLabelText('预计可取日期')).toHaveValue('')
+  expect(await screen.findByLabelText('预计可取日期')).toHaveValue('2026-11-28')
   expect(screen.getByLabelText('制作说明')).toHaveValue('周末取，日期再定')
 })
 
@@ -226,41 +226,65 @@ it('ignores recognition from the prior draft when navigation opens a different w
   expect(screen.getByRole('button', { name: '保存修改' })).toBeDisabled()
 })
 
-it('overwrites the saved photo order using its existing version and source', async () => {
-  vi.mocked(fetchSheet).mockResolvedValue(savedPhotoSheet)
-  vi.mocked(saveSheet).mockResolvedValue({...savedPhotoSheet, version: 'v2'})
-  const next = {...blankWorksheet, customer: '原稿姓名', instructions: '周三取件', totalPrice: 100, deposit: 0}
+it('updates the pickup date on the saved photo order while retaining its payments', async () => {
+  const saved = { ...savedPhotoSheet, payments: [{ amount: 25, method: 'Cash' as const }] }
+  vi.mocked(fetchSheet).mockResolvedValue(saved)
+  vi.mocked(saveSheet).mockResolvedValue({...saved, version: 'v2'})
+  const next = {...blankWorksheet, customer: '原稿姓名', pickupDate: '2026-12-09', instructions: '周三取件', totalPrice: 100, deposit: 0}
   vi.mocked(recognizeCapture).mockResolvedValue(next)
   render(<ReceptionDesk initialSheet="saved"/>)
   fireEvent.click(await screen.findByRole('button', {name: '更换原稿'}))
   fireEvent.click(screen.getByRole('button', {name: '重新识别并覆盖工单'}))
   expect(await screen.findByDisplayValue('原稿姓名')).toBeVisible()
   expect(screen.getByLabelText('联系电话')).toHaveValue('')
-  await waitFor(() => expect(saveSheet).toHaveBeenCalledWith('saved', expect.objectContaining({...next, payments: []}),
-    [], 'v1', savedPhotoSheet.sourcePhoto, undefined))
+  await waitFor(() => expect(saveSheet).toHaveBeenCalledWith('saved', expect.objectContaining({...next, payments: saved.payments}),
+    [], 'v1', saved.sourcePhoto, undefined))
 })
 
-it('reviews replacement payment marks, edits the amount and saves once per payment', async () => {
+it('appends new payment marks once across recognitions and allows editing the merged list', async () => {
   const saved = { ...savedPhotoSheet, payments: [{ amount: 20, method: 'Cash' as const }] }
   vi.spyOn(window, 'confirm').mockReturnValue(true)
   vi.mocked(fetchSheet).mockResolvedValue(saved)
   vi.mocked(recognizeCapture).mockResolvedValue({ ...blankWorksheet,
-    payments: [{ amount: 20, method: 'EFTPOS' }, { amount: 15, method: 'Transfer' }] })
-  vi.mocked(saveSheet).mockResolvedValue({ ...saved, version: 'v2' })
+    payments: [{ amount: 20, method: 'EFTPOS' }, { amount: 15, method: 'Cash' }, { amount: 20, method: 'EFTPOS' }] })
+  vi.mocked(saveSheet).mockImplementation(async (_id, sheet, _strokes, version) => ({
+    ...saved, payments: sheet.payments, version: version === 'v1' ? 'v2' : 'v3',
+  }))
   render(<ReceptionDesk initialSheet="saved"/>)
   expect(await screen.findByRole('combobox', { name: /第 1 笔付款方式/ })).toHaveValue('Cash')
-  fireEvent.click(screen.getByRole('button', { name: '更换原稿' }))
-  fireEvent.click(screen.getByRole('button', { name: '重新识别并覆盖工单' }))
-  await screen.findByRole('textbox', {name: '第 2 笔实付金额（NZD）'})
-  await waitFor(() => expect(screen.getByRole('button', {name: '保存修改'})).toBeDisabled())
-  fireEvent.change(screen.getByRole('textbox', { name: '第 2 笔实付金额（NZD）' }), { target: { value: '15.25' } })
+  const expected = [...saved.payments, { amount: 20, method: 'EFTPOS' }, { amount: 15, method: 'Cash' }]
+  for (const version of ['v1', 'v2']) {
+    fireEvent.click(screen.getByRole('button', { name: '更换原稿' }))
+    fireEvent.click(screen.getByRole('button', { name: '重新识别并覆盖工单' }))
+    await waitFor(() => expect(saveSheet).toHaveBeenLastCalledWith('saved', expect.objectContaining({
+      payments: expected, pickupDate: saved.pickupDate,
+    }), [], version, saved.sourcePhoto, undefined))
+  }
+  fireEvent.change(screen.getByRole('textbox', { name: '第 3 笔实付金额（NZD）' }), { target: { value: '15.25' } })
   fireEvent.click(screen.getByRole('button', { name: '添加已付款项' }))
   expect(screen.getByRole('button', { name: '保存修改' })).toBeDisabled()
-  fireEvent.click(screen.getByRole('button', { name: '移除第 3 笔付款' }))
+  fireEvent.click(screen.getByRole('button', { name: '移除第 4 笔付款' }))
   fireEvent.click(screen.getByRole('button', { name: '保存修改' }))
   await waitFor(() => expect(saveSheet).toHaveBeenCalledWith('saved', expect.objectContaining({
-    payments: [{ amount: 20, method: 'EFTPOS' }, { amount: 15.25, method: 'Transfer' }],
-  }), [], 'v2', saved.sourcePhoto, undefined))
+    pickupDate: saved.pickupDate,
+    payments: [{ amount: 20, method: 'Cash' }, { amount: 20, method: 'EFTPOS' }, { amount: 15.25, method: 'Cash' }],
+  }), [], 'v3', saved.sourcePhoto, undefined))
+})
+
+it('keeps all payment rows for review when appending would exceed the save limit', async () => {
+  const payments = Array.from({length: 40}, (_, i) => ({ amount: i + 1, method: 'Cash' as const }))
+  vi.mocked(fetchSheet).mockResolvedValue({ ...savedPhotoSheet, payments })
+  vi.mocked(recognizeCapture).mockResolvedValue({ ...blankWorksheet, payments: [{ amount: 50, method: 'Transfer' }] })
+  const save = vi.mocked(saveSheet).mockClear()
+  render(<ReceptionDesk initialSheet="saved"/>)
+  fireEvent.click(await screen.findByRole('button', { name: '更换原稿' }))
+  fireEvent.click(screen.getByRole('button', { name: '重新识别并覆盖工单' }))
+  expect(await screen.findByText(/付款记录最多可保存 40 笔/)).toBeVisible()
+  expect(screen.getByRole('textbox', { name: '第 41 笔实付金额（NZD）' })).toHaveValue('50.00')
+  expect(screen.getByRole('button', { name: '保存修改' })).toBeDisabled()
+  expect(save).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: '移除第 41 笔付款' }))
+  expect(screen.getByRole('button', { name: '保存修改' })).toBeEnabled()
 })
 
 it('re-recognizes the current handwriting and saves its replacement on the same order without field review', async () => {
@@ -313,14 +337,16 @@ it('re-recognizes the current handwriting and saves its replacement on the same 
   expect(calls[2][0].key).not.toBe(calls[1][0].key)
   expect(calls[2][0].file?.size).toBe(new Blob([ink]).size)
   await waitFor(() => expect(save).toHaveBeenLastCalledWith(original.id,
-    expect.objectContaining({...latest, payments: []}), [{erase: false, points: [{x: 1, y: 2}]}], 'v2', undefined, undefined))
+    expect.objectContaining({...latest, pickupDate: original.pickupDate, payments: original.payments}),
+    [{erase: false, points: [{x: 1, y: 2}]}], 'v2', undefined, undefined))
   expect(save).toHaveBeenCalledTimes(2)
   fireEvent.click(screen.getByRole('button', {name: '工单总览'}))
   fireEvent.click(screen.getByRole('button', {name: '打开已存工单'}))
   expect(await screen.findByDisplayValue(latest.customer)).toBeVisible()
   expect(screen.getByLabelText('联系电话')).toHaveValue('')
   expect(screen.getByLabelText('工作单标题')).toHaveValue('新版清单')
-  expect(screen.queryByLabelText('第 1 笔实付金额（NZD）')).toBeNull()
+  expect(screen.getByRole('textbox', { name: '第 1 笔实付金额（NZD）' })).toHaveValue('12.00')
+  expect(screen.getByRole('combobox', { name: /第 1 笔付款方式/ })).toHaveValue('Cash')
 })
 
 it('keeps a new handwritten order as a draft until its first save', async () => {
