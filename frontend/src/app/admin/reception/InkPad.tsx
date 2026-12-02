@@ -1,5 +1,6 @@
 'use client'
 
+import { useReceptionLanguage } from './ReceptionLanguage'
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 
@@ -19,11 +20,17 @@ function heightForStrokes(strokes: Stroke[]) {
   return Math.min(maxHeight, Math.max(1, Math.ceil(bottom / sectionHeight)) * sectionHeight)
 }
 
-function capacityNotice(strokes: number, points: number) {
-  if (points >= maxPoints) return '手稿已达书写点数上限。可保存已有手稿，或撤销后继续书写。'
-  if (strokes >= maxStrokes) return '手稿已达笔画上限。可保存已有手稿，或撤销后添加新笔画。'
-  if (strokes >= maxStrokes * 0.9 || points >= maxPoints * 0.9) return '手稿接近书写容量上限。请留意剩余书写空间。'
-  return ''
+const capacityMessages = {
+  points: ['手稿已达书写点数上限。可保存已有手稿，或撤销后继续书写。', 'Point limit reached. Save the handwriting or undo a stroke to continue.'],
+  strokes: ['手稿已达笔画上限。可保存已有手稿，或撤销后添加新笔画。', 'Stroke limit reached. Save the handwriting or undo a stroke to continue.'],
+  near: ['手稿接近书写容量上限。请留意剩余书写空间。', 'Handwriting is approaching the storage limit.'],
+} as const
+
+function capacityLevel(strokes: number, points: number): keyof typeof capacityMessages | null {
+  if (points >= maxPoints) return 'points'
+  if (strokes >= maxStrokes) return 'strokes'
+  if (strokes >= maxStrokes * 0.9 || points >= maxPoints * 0.9) return 'near'
+  return null
 }
 
 export function InkPad({ initialStrokes, onReady, onStrokeStart, onChange, disabled, toolbarHost }: {
@@ -34,6 +41,7 @@ export function InkPad({ initialStrokes, onReady, onStrokeStart, onChange, disab
   onChange: (canvas: HTMLCanvasElement, hasInk: boolean, strokes: Stroke[]) => void
   disabled: boolean
 }) {
+  const { t } = useReceptionLanguage()
   const paper = useRef<HTMLCanvasElement>(null)
   const inkColor = useRef('black')
   const drawingRef = useRef<{ strokes: Stroke[]; pointCount: number }>()
@@ -49,7 +57,8 @@ export function InkPad({ initialStrokes, onReady, onStrokeStart, onChange, disab
   const [height, setHeight] = useState(() => heightForStrokes(initialStrokes))
   const [count, setCount] = useState(initialStrokes.length)
   const [hasInk, setHasInk] = useState(false)
-  const [notice, setNotice] = useState(() => capacityNotice(history.length, drawing.pointCount))
+  const [noticeLevel, setNoticeLevel] = useState(() => capacityLevel(history.length, drawing.pointCount))
+  const notice = noticeLevel && t(capacityMessages[noticeLevel][0], capacityMessages[noticeLevel][1])
 
   function position(e: PointerEvent<HTMLCanvasElement>) {
     const box = e.currentTarget.getBoundingClientRect()
@@ -85,7 +94,7 @@ export function InkPad({ initialStrokes, onReady, onStrokeStart, onChange, disab
     const p = position(e)
     history.push({ points: [p], erase: eraser })
     drawing.pointCount++
-    setNotice(capacityNotice(history.length, drawing.pointCount))
+    setNoticeLevel(capacityLevel(history.length, drawing.pointCount))
     segment(p, p, eraser)
     onStrokeStart?.()
   }
@@ -104,8 +113,8 @@ export function InkPad({ initialStrokes, onReady, onStrokeStart, onChange, disab
     segment(previous, p, line.erase)
     line.points.push(p)
     drawing.pointCount++
-    const nextNotice = capacityNotice(history.length, drawing.pointCount)
-    if (notice !== nextNotice) setNotice(nextNotice)
+    const nextNotice = capacityLevel(history.length, drawing.pointCount)
+    if (noticeLevel !== nextNotice) setNoticeLevel(nextNotice)
   }
   function containsInk() {
     const canvas = paper.current!
@@ -145,27 +154,27 @@ export function InkPad({ initialStrokes, onReady, onStrokeStart, onChange, disab
     const removed = history.pop()
     if (!removed) return
     drawing.pointCount -= removed.points.length
-    setNotice(capacityNotice(history.length, drawing.pointCount))
+    setNoticeLevel(capacityLevel(history.length, drawing.pointCount))
     redraw()
     changed(history.length > 0 && containsInk())
   }
   return <>
-    <div className="rc-paper"><div className="rc-paperhead">客户原稿 <span>自由手写</span></div>
-      <canvas ref={paper} width={1800} height={height} aria-label="手写接单纸" aria-disabled={disabled} onPointerDown={start}
+    <div className="rc-paper"><div className="rc-paperhead">{t('客户原稿', 'Customer original')} <span>{t('自由手写', 'Freehand')}</span></div>
+      <canvas ref={paper} width={1800} height={height} aria-label={t('手写接单纸', 'Handwriting pad')} aria-disabled={disabled} onPointerDown={start}
         onPointerMove={move} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end} />
-      {!hasInk && <span className="rc-prompt">用手写笔直接写，例如 White B&amp;F、M 8、L 10</span>}
+      {!hasInk && <span className="rc-prompt">{t('用手写笔直接写，例如 White B&F、M 8、L 10', 'Write with your pen, e.g. White B&F, M 8, L 10')}</span>}
       {!disabled && <div className="rc-paper-extension">
         <button type="button" disabled={height >= maxHeight} onClick={() => {
           if (pointer.current === undefined) setHeight(h => Math.min(maxHeight, h + sectionHeight))
-        }}>{height >= maxHeight ? '已达最大纸长' : '向下加长手写纸'}</button>
+        }}>{height >= maxHeight ? t('已达最大纸长', 'Maximum paper length reached') : t('向下加长手写纸', 'Extend handwriting paper')}</button>
       </div>}
     </div>
     {notice && <p role="status" className="rc-error">{notice}</p>}
-    {toolbarHost && createPortal(<div className="rc-tools rc-ink-tools" role="group" aria-label="手写工具">
-      <button disabled={disabled} aria-pressed={!eraser} onClick={() => setEraser(false)}>手写笔</button>
-      <button disabled={disabled} aria-pressed={eraser} onClick={() => setEraser(true)}>橡皮</button>
-      <button disabled={disabled || !count} onClick={undo}>撤销</button>
+    {toolbarHost && createPortal(<div className="rc-tools rc-ink-tools" role="group" aria-label={t('手写工具', 'Handwriting tools')}>
+      <button disabled={disabled} aria-pressed={!eraser} onClick={() => setEraser(false)}>{t('手写笔', 'Pen')}</button>
+      <button disabled={disabled} aria-pressed={eraser} onClick={() => setEraser(true)}>{t('橡皮', 'Eraser')}</button>
+      <button disabled={disabled || !count} onClick={undo}>{t('撤销', 'Undo')}</button>
       <label className="rc-touch"><input type="checkbox" checked={allowTouch} disabled={disabled}
-        onChange={e => setAllowTouch(e.target.checked)}/>允许手指书写</label></div>, toolbarHost)}
+        onChange={e => setAllowTouch(e.target.checked)}/>{t('允许手指书写', 'Allow finger input')}</label></div>, toolbarHost)}
   </>
 }

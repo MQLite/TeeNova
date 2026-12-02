@@ -5,24 +5,28 @@ import { deleteSheet, type SavedSheet } from './sheets'
 import { adminApiClient } from '@/lib/admin-client'
 import { ApiError } from '@/lib/api-client'
 import type { Artwork } from './ArtworkPreview'
+import { receptionMessage, useReceptionLanguage } from './ReceptionLanguage'
 import './desk-notice.css'
 
-export function DeleteSheetButton({ sheet, dirty, disabled, onDeleted }: {
-  sheet: SavedSheet; dirty: boolean; disabled: boolean; onDeleted: () => void
+export function DeleteSheetButton({ sheet, dirty, disabled, onDeleted, signaturePending }: {
+  sheet: SavedSheet; dirty: boolean; disabled: boolean; onDeleted: () => void; signaturePending?: boolean
 }) {
-  return <ConfirmDelete label="删除工单" heading="确认删除这张工单？" disabled={disabled} onDeleted={onDeleted}
-    detail="删除后，已关联的设计稿将自动退回「待关联设计稿」，可以重新关联。"
+  const {t} = useReceptionLanguage()
+  return <ConfirmDelete label={t('删除工单', 'Delete work order')} heading={t('确认删除这张工单？', 'Delete this work order?')} disabled={disabled} onDeleted={onDeleted}
+    detail={t('删除后，已关联的设计稿将自动退回「待关联设计稿」，可以重新关联。', 'Linked files will return to Unlinked artwork and can be linked to another order.')}
     remove={() => deleteSheet(sheet.id, sheet.version)}>
-    <p><strong>{sheet.customer || '未填写姓名'}</strong> · #{sheet.id.slice(0, 8)}</p>
-    {dirty && <p>当前未保存的修改会丢失。</p>}
+    <p><strong>{sheet.customer || t('未填写姓名', 'Name missing')}</strong> · #{sheet.id.slice(0, 8)}</p>
+    {signaturePending && <p>{t('签名尚未保存完毕。', 'The signature has not finished saving.')}</p>}
+    {dirty && <p>{t('当前未保存的修改会丢失。', 'Unsaved changes will be lost.')}</p>}
   </ConfirmDelete>
 }
 
 export function DeleteArtworkButton({ name, source, path, onDeleted, onConflict, disabled }: {
   name: string; source?: Artwork['source']; path: string; onDeleted: () => void; onConflict?: () => void; disabled?: boolean
 }) {
-  return <ConfirmDelete label="删除设计稿" heading="确认删除这份设计稿？" disabled={disabled}
-    detail={source === 'upload' ? '这份设计稿将从网站移除。' : '这份设计稿将从网站移除。Gmail 原邮件和附件会保留。'}
+  const {t} = useReceptionLanguage()
+  return <ConfirmDelete label={t('删除设计稿', 'Delete artwork')} heading={t('确认删除这份设计稿？', 'Delete this artwork?')} disabled={disabled}
+    detail={source === 'upload' ? t('这份设计稿将从网站移除。', 'This artwork will be removed from the site.') : t('这份设计稿将从网站移除。Gmail 原邮件和附件会保留。', 'This artwork will be removed from the site. The original Gmail message and attachments will be kept.')}
     remove={() => adminApiClient.delete<void>(path)} onConflict={onConflict} onDeleted={onDeleted}>
     <p><strong>{name}</strong></p>
   </ConfirmDelete>
@@ -32,6 +36,7 @@ function ConfirmDelete({ label, heading, disabled, onDeleted, onConflict, detail
   label: string; heading: string; disabled?: boolean; onDeleted: () => void; detail: string;
   remove: () => Promise<void>; onConflict?: () => void; children: ReactNode
 }) {
+  const {t, language} = useReceptionLanguage()
   const id = useId()
   const dialog = useRef<HTMLDialogElement>(null)
   const pending = useRef(false)
@@ -61,11 +66,11 @@ function ConfirmDelete({ label, heading, disabled, onDeleted, onConflict, detail
       <h2 id={id}>{heading}</h2>
       {children}
       <p id={id + '-detail'}>{detail}</p>
-      {error && <p role="alert" className="rc-error">{error}</p>}
+      {error && <p role="alert" className="rc-error">{receptionMessage(error, language)}</p>}
       <div className="rc-actions rc-end">
-        <button type="button" autoFocus disabled={saving} onClick={() => dialog.current?.close()}>取消</button>
+        <button type="button" autoFocus disabled={saving} onClick={() => dialog.current?.close()}>{t('取消', 'Cancel')}</button>
         <button type="button" className="rc-delete-confirm" disabled={saving} onClick={() => void confirmDelete()}>
-          {saving ? '正在删除…' : '确认删除'}</button>
+          {saving ? t('正在删除…', 'Deleting…') : t('确认删除', 'Confirm deletion')}</button>
       </div>
     </dialog>
   </>

@@ -16,7 +16,7 @@ internal sealed class EfReceptionSheetPdfArchive(
     {
         using var tx = work.Begin(requiresNew: true, isTransactional: true);
         var db = await dbContexts.GetDbContextAsync();
-        var sheet = await LockSheetAsync(db, sheetId, ct);
+        var sheet = await db.ReceptionSheetForUpdate(sheetId).SingleOrDefaultAsync(ct);
         if (sheet is null) return new ReceptionSheetPdfReservation.MissingSheet();
 
         var archive = db.Set<ReceptionSheetPdf>();
@@ -56,7 +56,7 @@ internal sealed class EfReceptionSheetPdfArchive(
     {
         using var tx = work.Begin(requiresNew: true, isTransactional: true);
         var db = await dbContexts.GetDbContextAsync();
-        var sheet = await LockSheetAsync(db, sheetId, ct);
+        var sheet = await db.ReceptionSheetForUpdate(sheetId).SingleOrDefaultAsync(ct);
         if (sheet is null) return null;
 
         var updated = await db.Set<ReceptionSheetPdf>()
@@ -111,16 +111,6 @@ internal sealed class EfReceptionSheetPdfArchive(
 
     private static IQueryable<ReceptionSheetPdf> Available(TeeNovaDbContext db, Guid sheetId) => db.Set<ReceptionSheetPdf>()
         .Where(x => x.SheetId == sheetId && x.CreatedAtUtc != null && db.ReceptionSheets.Any(sheet => sheet.Id == sheetId));
-
-    // Serialize reservations and publication with sheet writes and deletion. The lock is
-    // released before rendering, so slow generation never blocks edits to the sheet.
-    private static Task<ReceptionSheet?> LockSheetAsync(TeeNovaDbContext db, Guid sheetId, CancellationToken ct)
-    {
-        var sheets = db.Database.IsSqlServer()
-            ? db.ReceptionSheets.FromSql($"SELECT * FROM [teenova].[ReceptionSheets] WITH (UPDLOCK) WHERE [Id] = {sheetId}")
-            : db.ReceptionSheets;
-        return sheets.AsNoTracking().SingleOrDefaultAsync(x => x.Id == sheetId, ct);
-    }
 
     private static DateTimeOffset AsUtc(DateTime value) => new(DateTime.SpecifyKind(value, DateTimeKind.Utc));
 }

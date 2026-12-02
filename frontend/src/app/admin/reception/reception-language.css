@@ -1,0 +1,5 @@
+.rc-language-switch {
+  display: flex;
+  gap: 4px;
+  margin-inline-start: auto;
+}

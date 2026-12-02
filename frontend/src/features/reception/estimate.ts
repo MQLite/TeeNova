@@ -1,3 +1,4 @@
+import { chineseText } from './language'
 import { catalogApi } from '@/api/catalog'
 import { printConfigApi } from '@/api/print-config'
 import { pricingApi } from '@/api/pricing'
@@ -61,7 +62,7 @@ export async function loadEstimateCatalogue(signal: AbortSignal): Promise<Estima
 const norm = (s: string) => s.trim().toLowerCase()
 const colours: Record<string,string> = { 白:'white', 白色:'white', 黑:'black', 黑色:'black', 藏青:'navy blue', 海军蓝:'navy blue' }
 
-export function estimateLines(groups: GarmentGroup[], catalogue: EstimateCatalogue) {
+export function estimateLines(groups: GarmentGroup[], catalogue: EstimateCatalogue, t = chineseText) {
   const lines: {scope: string; request: PriceCalculationRequest}[] = []
   const totals = new Map<string, number>()
   for (const group of groups) {
@@ -69,27 +70,27 @@ export function estimateLines(groups: GarmentGroup[], catalogue: EstimateCatalog
     if (kind === 'unlinked') continue
     const name = garments[kind]
     const matches = catalogue.products.filter(p => p.isActive && norm(p.name) === norm(name))
-    if (matches.length !== 1) throw new Error(`请检查商品目录中的 ${name}。`)
+    if (matches.length !== 1) throw new Error(t(`请检查商品目录中的 ${name}。`, `Check ${name} in the product catalogue.`))
     const product = matches[0]
-    const printGuidance = `请在「核对工作单」的「${group.heading}」组选择「${garmentOnlyLabel}」，或在「估价商品」选择单独报价。`
-    if (group.prints == null) throw new Error(`印花规格待确认。${printGuidance}`)
+    const printGuidance = t(`请在「核对工作单」的「${group.heading}」组选择「${garmentOnlyLabel}」，或在「估价商品」选择单独报价。`, `In the worksheet, select garment-only pricing or a separate quote for “${group.heading}”.`)
+    if (group.prints == null) throw new Error(t('印花规格待确认。', 'Confirm the print specifications. ') + printGuidance)
     const prints = group.prints.map(spec => {
       const area = catalogue.areas.find(a => a.code === spec.area)
-      if (!area) throw new Error(`现有印花位置无法估价。${printGuidance}`)
+      if (!area) throw new Error(t('现有印花位置无法估价。', 'Pricing is unavailable for this print position. ') + printGuidance)
       const sizeCode = spec.size.trim() || defaultDoubleSidedPrintSize(group, spec.area)
       const size = catalogue.sizes.find(s => s.code === sizeCode)
-      if (!size) throw new Error(`${area.name}缺少可用的印花大小。${printGuidance}`)
+      if (!size) throw new Error(t(`${area.name}缺少可用的印花大小。`, `No print size is available for ${area.name}. `) + printGuidance)
       return {printAreaId:area.id, printSizeId:size.id}
     })
     const scope = product.printPricingGroupId ?? product.id
     for (const row of group.rows) {
-      if (row.quantity === null) throw new Error(`请补全「${group.heading}」的数量。`)
+      if (row.quantity === null) throw new Error(t(`请补全「${group.heading}」的数量。`, `Enter the quantities for “${group.heading}”.`))
       if (!row.quantity) continue
       const colour = colours[row.colour.trim()] ?? norm(row.colour)
       const variants = product.variants.filter(v => v.isAvailable && norm(v.size) === norm(row.size) &&
         (!colour || norm(v.color) === colour))
       if (!variants.length || variants.some(v => v.priceAdjustment !== variants[0].priceAdjustment)) {
-        throw new Error(`请核对 ${name} 的尺码和颜色（${row.size || '未填尺码'} / ${row.colour || '未填颜色'}）。`)
+        throw new Error(t(`请核对 ${name} 的尺码和颜色（${row.size || '未填尺码'} / ${row.colour || '未填颜色'}）。`, `Check the size and colour of ${name} (${row.size || 'no size'} / ${row.colour || 'no colour'}).`))
       }
       totals.set(scope,(totals.get(scope) ?? 0) + row.quantity)
       lines.push({scope,request:{productId:product.id, variantId:variants[0].id, quantity:row.quantity, prints}})
@@ -98,8 +99,8 @@ export function estimateLines(groups: GarmentGroup[], catalogue: EstimateCatalog
   return lines.map(({scope,request}) => ({...request, tierQuantity:totals.get(scope)!}))
 }
 
-export async function quoteEstimate(groups: GarmentGroup[], catalogue: EstimateCatalogue, signal: AbortSignal) {
-  const lines = estimateLines(groups,catalogue)
+export async function quoteEstimate(groups: GarmentGroup[], catalogue: EstimateCatalogue, signal: AbortSignal, t = chineseText) {
+  const lines = estimateLines(groups,catalogue,t)
   let cents = 0
   for (let offset = 0; offset < lines.length; offset += 50) {
     const items = lines.slice(offset,offset + 50).map((request,i) => ({request, correlationKey:String(offset+i)}))
@@ -108,7 +109,7 @@ export async function quoteEstimate(groups: GarmentGroup[], catalogue: EstimateC
     for (const item of items) {
       const quote = prices.get(item.correlationKey)
       if (!quote || quote.currency !== 'NZD' || !Number.isFinite(quote.lineTotal)) {
-        throw new Error('系统未能为全部服装报价。请刷新估价，或核价后手动填写总价。')
+        throw new Error(t('系统未能为全部服装报价。请刷新估价，或核价后手动填写总价。', 'Some garments could not be priced. Refresh the estimate or check the prices and enter the total.'))
       }
       cents += Math.round(quote.lineTotal * 100)
     }

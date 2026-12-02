@@ -1738,6 +1738,33 @@ namespace TeeNova.Migrations
                     b.ToTable("QuoteRequestAttachments", "teenova");
                 });
 
+            modelBuilder.Entity("TeeNova.EntityFrameworkCore.Reception.ReceptionSheetSignature", b =>
+                {
+                    b.Property<Guid>("SheetId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Kind")
+                        .HasMaxLength(6)
+                        .HasColumnType("nvarchar(6)");
+
+                    b.Property<Guid?>("PreviousVersion")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("StrokesJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("Version")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("SheetId", "Kind");
+
+                    b.ToTable("ReceptionSheetSignatures", "teenova");
+                });
+
             modelBuilder.Entity("TeeNova.Inventory.InventorySettings", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3443,6 +3470,15 @@ namespace TeeNova.Migrations
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("QuoteRequest");
+                });
+
+            modelBuilder.Entity("TeeNova.EntityFrameworkCore.Reception.ReceptionSheetSignature", b =>
+                {
+                    b.HasOne("TeeNova.Reception.ReceptionSheet", null)
+                        .WithMany()
+                        .HasForeignKey("SheetId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("TeeNova.Orders.Order", b =>

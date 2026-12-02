@@ -1,3 +1,4 @@
+import { chineseText } from './language'
 import { countsSeparately, type GarmentGroup, type PrintLayout, type SizeRow } from './worksheet'
 
 type Audience = '成人' | '童装' | '其他' | '单独统计'
@@ -16,14 +17,14 @@ function audience(group: GarmentGroup): Audience {
 
 type IndexedGroup = {group: GarmentGroup; index: number; label: string}
 
-export function garmentSections(layout?: PrintLayout | null) {
+export function garmentSections(layout?: PrintLayout | null, t = chineseText) {
   if (!layout?.groups.some(group => countsSeparately(group) ||
     group.rows.some(row => row.quantity != null || row.colour.trim() || row.size.trim()))) return null
   const buckets: Record<Audience, IndexedGroup[]> = {'成人': [], '童装': [], '其他': [], '单独统计': []}
   layout.groups.forEach((group, index) => {
     const heading = group.heading.trim()
     const duplicate = layout.groups.some((other, i) => i !== index && other.heading.trim() === heading)
-    const label = heading && duplicate ? `${heading}（第 ${index + 1} 组）` : heading || `第 ${index + 1} 组`
+    const label = heading && duplicate ? t(`${heading}（第 ${index + 1} 组）`, `${heading} (group ${index + 1})`) : heading || t(`第 ${index + 1} 组`, `Group ${index + 1}`)
     buckets[audience(group)].push({group, index, label})
   })
   return (Object.keys(buckets) as Audience[]).filter(label => buckets[label].length)

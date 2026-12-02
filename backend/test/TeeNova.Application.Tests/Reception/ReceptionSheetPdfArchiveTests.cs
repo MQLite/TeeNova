@@ -240,7 +240,7 @@ public sealed class ReceptionSheetPdfArchiveTests
         return (await response.Content.ReadFromJsonAsync<ReceptionSheetPdfInfo>())!;
     }
 
-    private sealed class ArchiveFixture(WebApplication app, SqliteConnection database, HttpClient client,
+    internal sealed class ArchiveFixture(WebApplication app, SqliteConnection database, HttpClient client,
         PausedGenerator generator, CancellationTokenSource requestAbort) : IAsyncDisposable
     {
         private const string DisconnectTestHeader = "X-Test-Disconnect";
@@ -342,7 +342,7 @@ public sealed class ReceptionSheetPdfArchiveTests
             options.Configure<TeeNovaDbContext>(db => db.DbContextOptions.UseSqlite(db.ConnectionString)));
     }
 
-    private sealed class PausedGenerator : IReceptionSheetPdfGenerator
+    internal sealed class PausedGenerator : IReceptionSheetPdfGenerator
     {
         private int calls;
         public int Calls => Volatile.Read(ref calls);

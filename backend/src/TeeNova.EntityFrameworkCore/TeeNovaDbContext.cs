@@ -90,6 +90,14 @@ public class TeeNovaDbContext : AbpDbContext<TeeNovaDbContext>
     {
     }
 
+    internal IQueryable<TeeNova.Reception.ReceptionSheet> ReceptionSheetForUpdate(Guid sheetId)
+    {
+        var sheets = Database.IsSqlServer()
+            ? ReceptionSheets.FromSql($"SELECT * FROM [teenova].[ReceptionSheets] WITH (UPDLOCK) WHERE [Id] = {sheetId}")
+            : ReceptionSheets;
+        return sheets.AsNoTracking().Where(x => x.Id == sheetId);
+    }
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);

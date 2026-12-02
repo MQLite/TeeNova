@@ -1,0 +1,44 @@
+.rc-signatures {
+  margin-block: 8px;
+  padding: 0 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.reception-desk .rc-signatures > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding-inline: 0;
+  border: 0;
+  font-weight: 650;
+}
+.rc-signatures > button::before {
+  content: '';
+  width: .5em;
+  height: .5em;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(-45deg);
+}
+.rc-signatures > button[aria-expanded=true]::before { transform: rotate(45deg); }
+.rc-signatures-panel { padding-block: 4px 12px; }
+.rc-signature-kinds { display: flex; flex-wrap: wrap; gap: 8px; }
+.rc-signature-pad { max-width: 700px; padding-top: 5px; }
+.rc-signature-pad p { margin-block: .3em; font-size: .9rem; }
+.rc-signature-pad svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 900 / 220;
+  border: 1px solid var(--border-control);
+  border-radius: 6px;
+  background: white;
+  color: black;
+  user-select: none;
+  touch-action: none;
+}
+.rc-signature-pad svg[data-editable=true] { cursor: crosshair; }
+.rc-signature-actions { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.rc-signature-actions span { font-size: .875rem; color: var(--ink-muted); }
+.rc-signatures [role=alert] { color: var(--danger-ink); }

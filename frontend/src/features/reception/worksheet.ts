@@ -1,3 +1,4 @@
+import { chineseText } from './language'
 export interface SizeRow { colour: string; size: string; quantity: number | null }
 export interface GarmentGroup {
   separateQuantity?: boolean | null
@@ -49,11 +50,11 @@ export function hasSheetContent(sheet: Worksheet) {
     sheet.instructions.trim() || sheet.layout?.groups.length || sheet.totalPrice != null || sheet.deposit != null ||
     sheet.payments?.length)
 }
-export function missingSheetHeadings(layout?: PrintLayout | null): string[] {
+export function missingSheetHeadings(layout?: PrintLayout | null, t = chineseText): string[] {
   if (!layout) return []
-  const missing = layout.title.trim() ? [] : ['工作单标题']
+  const missing = layout.title.trim() ? [] : [t('工作单标题', 'worksheet title')]
   layout.groups.forEach((group, index) => {
-    if (!group.heading.trim()) missing.push(`第 ${index + 1} 个服装分组的名称`)
+    if (!group.heading.trim()) missing.push(t(`第 ${index + 1} 个服装分组的名称`, `name of garment group ${index + 1}`))
   })
   return missing
 }

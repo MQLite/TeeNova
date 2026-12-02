@@ -1,3 +1,4 @@
+import { useReceptionLanguage } from './ReceptionLanguage'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { sourceContentUrl } from '@/api/ai-order-imports'
 import { MAX_RECEPTION_TEXT_LENGTH, type CaptureRequest, type PhotoSource } from '@/features/reception/recognize'
@@ -62,36 +63,39 @@ export function useTextOriginal() {
 type TextView = ReturnType<typeof useStoredText>
 
 function TextLoadStatus({ value }: { value: TextView }) {
-  if (value.loading) return <p role="status">正在读取文字原稿…</p>
-  if (value.failed) return <div><p role="status">文字原稿暂时无法读取。</p>
-    <button type="button" onClick={value.retry}>重新读取原文</button></div>
+  const { t } = useReceptionLanguage()
+  if (value.loading) return <p role="status">{t('正在读取文字原稿…', 'Loading original text…')}</p>
+  if (value.failed) return <div><p role="status">{t('文字原稿暂时无法读取。', 'Original text is temporarily unavailable.')}</p>
+    <button type="button" onClick={value.retry}>{t('重新读取原文', 'Reload original text')}</button></div>
   return null
 }
 
 export function TextEditor({ value, disabled, onChange }: {
   value: ReturnType<typeof useTextOriginal>; disabled: boolean; onChange: (text: string) => void
 }) {
+  const { t } = useReceptionLanguage()
   if (value.loading || value.failed) return <>
     <TextLoadStatus value={value}/>
-    {value.failed && <button disabled={disabled} onClick={() => onChange('')}>粘贴替换原文</button>}
+    {value.failed && <button disabled={disabled} onClick={() => onChange('')}>{t('粘贴替换原文', 'Paste replacement text')}</button>}
   </>
   return <div className="rc-text-editor">
-    <label>客户需求原文<textarea rows={9} value={value.text} disabled={disabled}
+    <label>{t('客户需求原文', 'Original customer request')}<textarea rows={9} value={value.text} disabled={disabled}
       aria-invalid={value.oversized} aria-describedby="rc-text-limit"
-      placeholder="粘贴聊天记录、邮件或尺码表" onChange={e => onChange(e.target.value)}/></label>
+      placeholder={t('粘贴聊天记录、邮件或尺码表', 'Paste chat messages, an email or a size chart')} onChange={e => onChange(e.target.value)}/></label>
     <p id="rc-text-limit" className={value.oversized ? 'rc-error' : undefined}>
-      {value.oversized && '原文超过上限，请缩短后再提交。'}{value.text.length} / {MAX_RECEPTION_TEXT_LENGTH}
+      {value.oversized && t('原文超过上限，请缩短后再提交。', 'Text exceeds the limit. Shorten it before submitting.')}{value.text.length} / {MAX_RECEPTION_TEXT_LENGTH}
     </p>
   </div>
 }
 
 export function OriginalText({ value }: { value: TextView }) {
+  const { t } = useReceptionLanguage()
   const id = useId()
   const [expanded, setExpanded] = useState(false)
-  return <section className="rc-paper rc-text-original" aria-label="文字原稿">
-    <h2 className="rc-paperhead">文字原稿</h2>
+  return <section className="rc-paper rc-text-original" aria-label={t('文字原稿', 'Original text')}>
+    <h2 className="rc-paperhead">{t('文字原稿', 'Original text')}</h2>
     <button aria-controls={id} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-      {expanded ? '收起文字原稿' : '展开文字原稿'}</button>
+      {expanded ? t('收起文字原稿', 'Hide original text') : t('展开文字原稿', 'Show original text')}</button>
     <div id={id} className={expanded ? undefined : 'rc-text-folded'}>
       {value.loading || value.failed ? <TextLoadStatus value={value}/> : <pre tabIndex={0}>{value.text}</pre>}
     </div>

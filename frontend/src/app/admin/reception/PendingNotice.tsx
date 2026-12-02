@@ -2,12 +2,14 @@
 
 import { useEffect, useState } from 'react'
 import { adminApiClient } from '@/lib/admin-client'
+import { useReceptionLanguage } from './ReceptionLanguage'
 import './desk-notice.css'
 
 type Notice = { count: number; latest: number }
 const dismissedKey = 'teenova.reception.pendingNotice.dismissedThrough'
 
 export function PendingNotice() {
+  const {t} = useReceptionLanguage()
   const [notice, setNotice] = useState<Notice>()
   const [dismissed, setDismissed] = useState(0)
   useEffect(() => {
@@ -40,9 +42,9 @@ export function PendingNotice() {
     setDismissed(latest)
     try { sessionStorage.setItem(dismissedKey, String(latest)) } catch { /* Keep the in-page dismissal. */ }
   }
-  return <aside className="rc-pending-notice" aria-label="待关联设计稿提醒">
-    <strong>有 {notice.count} 份待关联设计稿</strong>
-    <a href="/admin/reception/pending">查看设计稿</a>
-    <button type="button" onClick={dismiss} aria-label="关闭待关联设计稿提醒">关闭提示</button>
+  return <aside className="rc-pending-notice" aria-label={t('待关联设计稿提醒', 'Unlinked artwork notification')}>
+    <strong>{t(`有 ${notice.count} 份待关联设计稿`, `${notice.count} ${notice.count === 1 ? 'artwork file needs' : 'artwork files need'} linking`)}</strong>
+    <a href="/admin/reception/pending">{t('查看设计稿', 'View artwork')}</a>
+    <button type="button" onClick={dismiss} aria-label={t('关闭待关联设计稿提醒', 'Dismiss unlinked artwork notification')}>{t('关闭提示', 'Dismiss')}</button>
   </aside>
 }
