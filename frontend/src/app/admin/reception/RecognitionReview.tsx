@@ -17,7 +17,8 @@ export function WorksheetValue({ value }: { value: RecognitionDifference['curren
     {countsSeparately(group) && <div>{t('数量单独统计', 'Count separately')}</div>}
     <div>{group.presentation === 'matrix' ? t('颜色 × 尺码', 'Colour × size') : t('逐行明细', 'Itemised rows')} · {group.pricingKind === 'unlinked'
       ? t('单独报价', 'Quote separately') : group.pricingKind ? garments[group.pricingKind] : t('按服装描述估价', 'Estimate from garment description')}</div>
-    {group.rows.map((row, i) => <div key={i}>{row.colour || t('未注明颜色', 'Colour unspecified')} / {row.size || t('未注明尺码', 'Size unspecified')} / {row.quantity ?? t('待核', 'To confirm')} {t('件', ' pcs')}</div>)}
+    {group.rows.map((row, i) => <div key={i}>{row.colour || t('未注明颜色', 'Colour unspecified')} / {row.size || t('未注明尺码', 'Size unspecified')} / {row.quantity ?? t('待核', 'To confirm')} {t('件', ' pcs')}
+      {row.comments && <div className="rc-group-note">{row.comments}</div>}</div>)}
     <div>{group.prints == null ? t('印花待核', 'Print details to confirm') : !group.prints.length ? t('仅计衣价', 'Garment only') :
       group.prints.map(spec => `${spec.area || t('位置待核', 'Position to confirm')}（${spec.size || t('大小待核', 'Size to confirm')}）`).join('、')}</div>
     {group.notes && <div>{group.notes}</div>}

@@ -7,7 +7,7 @@ namespace TeeNova.Reception;
 internal sealed partial class ReceptionSheetPdfLayout
 {
     private sealed record Entry(int Group, ReceptionSizeRow Row);
-    private sealed record TableRow(string[] Values, bool Subtotal = false);
+    private sealed record TableRow(string[] Values, bool Subtotal = false, string? Comments = null);
 
     private void CompactDetails(ReceptionSheetPdfSnapshot sheet)
     {
@@ -57,10 +57,11 @@ internal sealed partial class ReceptionSheetPdfLayout
         foreach (var (number, group) in separate)
         {
             var rows = group.Rows.Select(row => new TableRow([Inline(Value(row.Colour, "—")),
-                Inline(Value(row.Size, "—")), Quantity(row.Quantity)])).ToList();
+                Inline(Value(row.Size, "—")), Quantity(row.Quantity)], Comments: row.Comments)).ToList();
             rows.Add(new([$"#{number} 小计", "", Total(group.Rows)], true));
-            double[] widths = [Margin + 8, 269, Right - 65, Right];
-            CompactTable($"单独统计 · #{number}", ["颜色", "规格", "数量"], rows, i => widths[i]);
+            double[] widths = rows.Any(r => !string.IsNullOrWhiteSpace(r.Comments))
+                ? [Margin + 8, 166, 268, 324, Right] : [Margin + 8, 269, Right - 65, Right];
+            CompactTable($"单独统计 · #{number}", ["颜色", "规格", "数量"], rows, i => widths[i], 2);
         }
     }
 
@@ -128,20 +129,22 @@ internal sealed partial class ReceptionSheetPdfLayout
         var pairs = entries.ToLookup(e => (e.Group, e.Row.Colour, e.Row.Size));
         var sizes = entries.GroupBy(e => e.Group).Select(group => group.Select(e => e.Row.Size).Distinct().ToArray())
             .OrderByDescending(groupSizes => groupSizes.Length).SelectMany(groupSizes => groupSizes).Distinct().ToArray();
-        if (columns.Length > 6 || entries.Length != pairs.Count ||
+        var hasComments = entries.Any(e => !string.IsNullOrWhiteSpace(e.Row.Comments));
+        if (columns.Length > (hasComments ? 3 : 6) || entries.Length != pairs.Count ||
             columns.Any(c => c.Colour.Length > 24) || sizes.Any(s => s.Length > 20) ||
             (sizes.Length == entries.Length && columns.Length > 1))
         {
             var rows = entries.Select(e => new TableRow([$"#{e.Group}", Inline(Value(e.Row.Colour, "未注明")),
-                Inline(Value(e.Row.Size, "未注明")), Quantity(e.Row.Quantity)])).ToList();
+                Inline(Value(e.Row.Size, "未注明")), Quantity(e.Row.Quantity)], Comments: e.Row.Comments)).ToList();
             rows.Add(new([$"{audience}小计", "", "", Total(entries.Select(e => e.Row))], true));
-            double[] widths = [Margin + 8, 126, 325, Right - 65, Right];
-            CompactTable($"服装明细 · {audience}", ["分组", "衣服颜色", "尺码", "数量（件）"], rows, i => widths[i]);
+            double[] widths = hasComments ? [Margin + 8, 100, 205, 268, 324, Right] :
+                [Margin + 8, 126, 325, Right - 65, Right];
+            CompactTable($"服装明细 · {audience}", ["分组", "衣服颜色", "尺码", "数量（件）"], rows, i => widths[i], 3);
             return;
         }
 
         const int first = Margin + 8;
-        var width = (Right - 65 - (first + 64)) / columns.Length;
+        var width = ((hasComments ? 268 : Right - 65) - (first + 64)) / columns.Length;
         string ColumnHeader((int Group, string Colour) column)
         {
             var label = $"#{column.Group}";
@@ -154,51 +157,82 @@ internal sealed partial class ReceptionSheetPdfLayout
             }
             return $"{label}\n{Inline(Value(column.Colour, "未注明"))}";
         }
-        var headers = new[] { "图案/分组\n衣服颜色\n尺码" }.Concat(columns.Select(ColumnHeader)).Append("合计").ToArray();
+        var headers = new[] { hasComments ? "尺码" : "图案/分组\n衣服颜色\n尺码" }.Concat(columns.Select(ColumnHeader)).Append("合计").ToArray();
         var grid = new List<TableRow>();
         foreach (var size in sizes)
         {
             var row = new List<string> { Inline(Value(size, "未注明")) };
+            var comments = new List<string>();
             foreach (var column in columns)
             {
                 var match = pairs[(column.Group, column.Colour, size)].SingleOrDefault();
                 row.Add(match is null ? "—" : Quantity(match.Row.Quantity));
+                if (!string.IsNullOrWhiteSpace(match?.Row.Comments))
+                    comments.Add(columns.Length == 1 ? match.Row.Comments :
+                        $"#{column.Group} {Value(column.Colour, "未注明")} · {match.Row.Comments}");
             }
             row.Add(Total(entries.Where(e => e.Row.Size == size).Select(e => e.Row)));
-            grid.Add(new(row.ToArray()));
+            grid.Add(new(row.ToArray(), Comments: string.Join("\n", comments)));
         }
         var columnEntries = entries.ToLookup(e => (e.Group, e.Row.Colour), e => e.Row);
         grid.Add(new(new[] { $"{audience}小计" }.Concat(columns.Select(c =>
             columnEntries.Contains(c) ? Total(columnEntries[c]) : "—"))
             .Append(Total(entries.Select(e => e.Row))).ToArray(), true));
-        double ColumnX(int i) => i == 0 ? first : i == headers.Length ? Right : first + 64 + (i - 1) * width;
-        CompactTable($"服装明细 · {audience}", headers, grid, ColumnX);
+        double ColumnX(int i) => i == 0 ? first : i < headers.Length ? first + 64 + (i - 1) * width :
+            hasComments && i == headers.Length ? 324 : Right;
+        CompactTable($"服装明细 · {audience}", headers, grid, ColumnX, 1);
     }
 
-    private void CompactTable(string title, string[] headers, List<TableRow> rows, Func<int, double> x)
+    private void CompactTable(string title, string[] headers, List<TableRow> rows, Func<int, double> x, int identityColumns)
     {
-        var header = Bands(headers);
+        var comments = rows.Any(row => !string.IsNullOrWhiteSpace(row.Comments));
+        var header = Bands(comments ? [.. headers, "Comments"] : headers);
         var headerHeight = header.Max(band => band.Length) * LineHeight;
+        var headingSpace = 24 + headerHeight;
         var first = true;
         foreach (var row in rows)
         {
-            var bands = Bands(row.Values);
+            var bands = Bands(comments ? [.. row.Values, row.Comments ?? ""] : row.Values);
             var height = bands.Max(band => band.Length) * LineHeight;
-            if (first || _y + height > LastBodyBaseline)
+            if (first)
             {
-                if (_y + 24 + headerHeight + height > LastBodyBaseline) OpenPage();
-                Write([first ? title : $"{title}（续）"], Margin, Right, 13, true);
-                Page.Rules.Add(new(_y - 12, true, headerHeight));
-                Draw(header, true);
+                // Keep ordinary rows together. Start very long lists on the current page if there is room.
+                var needed = height + headingSpace > LastBodyBaseline - 76 ? LineHeight : height;
+                if (_y + headingSpace + needed > LastBodyBaseline) OpenPage();
+                Heading(true);
                 first = false;
+            }
+            else if (_y + height > LastBodyBaseline)
+            {
+                OpenPage();
+                Heading(false);
+            }
+            // A roster can exceed one page. Repeat identifying cells, never the quantities.
+            while (_y + (bands.Max(b => b.Length) - 1) * LineHeight > LastBodyBaseline)
+            {
+                var take = Math.Max(1, (int)((LastBodyBaseline - _y) / LineHeight) + 1);
+                Draw(bands.Select(b => b.Take(take).ToArray()).ToArray(), row.Subtotal);
+                bands = bands.Select((b, i) => i < identityColumns && b.Length <= take
+                    ? b : b.Skip(take).ToArray()).ToArray();
+                OpenPage();
+                Heading(false);
             }
             Draw(bands, row.Subtotal);
             Page.Rules.Add(new(_y - LineHeight + 4.5, false));
         }
         _y += 6;
 
+        void Heading(bool initial)
+        {
+            Write([initial ? title : $"{title}（续）"], Margin, Right, 13, true);
+            Page.Rules.Add(new(_y - 12, true, headerHeight));
+            Draw(header, true);
+        }
+
         string[][] Bands(string[] values) => values.Select((value, i) =>
-            Wrap(value, x(i), x(i + 1) - 4, Body)).ToArray();
+            comments && i == headers.Length
+                ? WrapCompact(value, x(i + 1) - x(i) - 6, Body, preferCommas: true)
+                : Wrap(value, x(i), x(i + 1) - 4, Body)).ToArray();
 
         void Draw(string[][] bands, bool accent)
         {
@@ -215,7 +249,7 @@ internal sealed partial class ReceptionSheetPdfLayout
         }
     }
 
-    private static string[] WrapCompact(string value, double width, int size)
+    private static string[] WrapCompact(string value, double width, int size, bool preferCommas = false)
     {
         // Conservative advance widths for the renderer's Droid Sans Fallback font.
         // Other scripts retain a full em and the renderer checks every final line.
@@ -240,13 +274,19 @@ internal sealed partial class ReceptionSheetPdfLayout
             for (var start = 0; start < runes.Length;)
             {
                 double used = 0;
-                int end = start, space = -1;
+                int end = start, space = -1, comma = -1;
                 while (end < runes.Length && (used + Em(runes[end]) * size <= width || end == start))
                 {
                     if (runes[end].Value == ' ') space = end;
+                    if (preferCommas && runes[end].Value == ',') comma = end;
                     used += Em(runes[end++]) * size;
                 }
-                if (end < runes.Length && space > start && runes[end - 1].IsAscii && runes[end].IsAscii &&
+                if (end < runes.Length && comma > start)
+                {
+                    end = comma + 1;
+                    while (end < runes.Length && runes[end].Value == ' ') end++;
+                }
+                else if (end < runes.Length && space > start && runes[end - 1].IsAscii && runes[end].IsAscii &&
                     Rune.IsLetterOrDigit(runes[end - 1]) && Rune.IsLetterOrDigit(runes[end])) end = space + 1;
                 lines.Add(string.Concat(runes[start..end]).Trim());
                 start = end;

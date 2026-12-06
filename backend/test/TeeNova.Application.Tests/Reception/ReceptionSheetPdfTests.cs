@@ -13,6 +13,32 @@ public sealed class ReceptionSheetPdfTests
     private static readonly string FixturePath = Path.Combine(AppContext.BaseDirectory, "Reception", "worksheet.pdf");
 
     [Fact]
+    public void Wraps_comma_separated_comments_between_complete_roster_entries()
+    {
+        string[] names = ["00 SJ FISO", "04 FAGAVILI", "06 AMITUANA'I FAASA'O", "11 PETER", "19 MOKE"];
+        var group = Snapshot().Layout!.Groups[0] with { Rows = [new("Forest Green", "3XL", 5, string.Join(", ", names))] };
+        var page = Assert.Single(ReceptionSheetPdfLayout.Build(Snapshot() with { Layout = new("Team", [group]) }));
+        Assert.Contains(page.Lines, line => line.Text.Contains("00 SJ FISO, 04 FAGAVILI"));
+        foreach (var name in names) Assert.Contains(page.Lines, line => line.Text.Contains(name));
+    }
+
+    [Fact]
+    public void Long_size_comments_continue_under_the_same_size_without_repeating_quantities()
+    {
+        var names = Enumerable.Range(0, 90).Select(i => $"{i:D2} NAME").ToArray();
+        var group = Snapshot().Layout!.Groups[0] with { Rows = [new("Forest Green", "3XL", 90, string.Join("\n", names))] };
+        var pages = ReceptionSheetPdfLayout.Build(Snapshot() with { Layout = new("Team", [group]) });
+        Assert.True(pages.Count > 1);
+        Assert.Equal(names, pages.SelectMany(p => p.Lines).Select(l => l.Text).Where(names.Contains));
+        foreach (var page in pages.Where(p => p.Lines.Any(l => names.Contains(l.Text))))
+        {
+            Assert.Contains(page.Lines, l => l.Text == "Comments");
+            Assert.Contains(page.Lines, l => l.Text.Contains("3XL"));
+            Assert.All(page.Lines.Where(l => names.Contains(l.Text)), l => Assert.InRange(l.Y, 40, 783));
+        }
+    }
+
+    [Fact]
     public async Task Downloads_the_cited_pdf_from_its_container_and_returns_the_verified_file()
     {
         var pdf = await File.ReadAllBytesAsync(FixturePath);

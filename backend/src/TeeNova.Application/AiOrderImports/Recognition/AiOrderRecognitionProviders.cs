@@ -403,7 +403,7 @@ public sealed class OpenAiOrderRecognitionProvider :
     {
         var provider = ProviderOptions(ProviderId);
         var receptionText = request.ContractVersion == ReceptionRecognition.Contract &&
-                            request.PromptVersion == ReceptionRecognition.TextPromptVersion;
+                            ReceptionRecognition.IsTextPrompt(request.PromptVersion);
         var receptionBatch = request.ContractVersion == ReceptionRecognition.BatchContract;
         var content = new JsonArray();
         if (!receptionText && !receptionBatch)

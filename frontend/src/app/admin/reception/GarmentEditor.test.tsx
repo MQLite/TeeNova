@@ -17,6 +17,18 @@ it.each(['hoodie', 'kidsHoodie'] as const)('opens a %s worksheet with its combin
   expect(screen.getByRole('row', {name: /整单合计/})).toHaveTextContent('7')
 })
 
+it('edits size comments and shows them in the itemised summary', () => {
+  function Editor() {
+    const [draft, setDraft] = useState<PrintLayout>({...layout, groups: [group]})
+    return <GarmentEditor layout={draft} onChange={setDraft}/>
+  }
+  render(<Editor/>)
+  fireEvent.click(screen.getByRole('button', {name: '编辑服装明细'}))
+  fireEvent.change(screen.getByLabelText('第1行备注'), {target: {value: '00 SJ FISO'}})
+  fireEvent.click(screen.getByRole('button', {name: '查看合并清单'}))
+  expect(screen.getByRole('row', {name: /Black M 3 00 SJ FISO/})).toBeVisible()
+})
+
 it('keeps a blank garment row editable and displays the summary once a size is entered', () => {
   function Editor() {
     const [draft, setDraft] = useState<PrintLayout>({...layout, groups: [{...group, rows: [{colour: '', size: '', quantity: null}]}]})

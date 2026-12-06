@@ -1,5 +1,5 @@
 import { chineseText } from './language'
-export interface SizeRow { colour: string; size: string; quantity: number | null }
+export interface SizeRow { colour: string; size: string; quantity: number | null; comments?: string | null }
 export interface GarmentGroup {
   separateQuantity?: boolean | null
   pricingKind?: 'tee' | 'hoodie' | 'kidsTee' | 'kidsHoodie' | 'unlinked' | null

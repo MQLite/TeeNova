@@ -71,7 +71,7 @@ export function GarmentEditor({layout, catalogue, onChange}: {
         </div>)}
         {showPrintOptions && <button disabled={(g.prints?.length ?? 0) >= 12} onClick={() => update(i,{prints:[...(g.prints ?? []),{area:'',size:''}]})}>{t('添加印花', 'Add print')}</button>}
       </div>}
-      <table className="rc-size-editor"><thead><tr><th>{t('衣服颜色', 'Garment colour')}</th><th>{t('尺码', 'Size')}</th><th>{t('数量', 'Quantity')}</th><th aria-label={t('操作', 'Actions')}/></tr></thead>
+      <table className="rc-size-editor"><thead><tr><th>{t('衣服颜色', 'Garment colour')}</th><th>{t('尺码', 'Size')}</th><th>{t('数量', 'Quantity')}</th><th>Comments</th><th aria-label={t('操作', 'Actions')}/></tr></thead>
         <tbody>{g.rows.map((r, j) => <tr key={j}>
           <td><input aria-label={t(`第${j+1}行衣服颜色`, `Row ${j+1} garment colour`)} value={r.colour} maxLength={100} placeholder={t('未注明', 'Unspecified')} onChange={e => rowChange(i,j,{colour:e.target.value})}/></td>
           <td><input aria-label={t(`第${j+1}行尺码`, `Row ${j+1} size`)} value={r.size} maxLength={100} placeholder={t('未注明', 'Unspecified')} onChange={e => rowChange(i,j,{size:e.target.value})}/></td>
@@ -80,6 +80,8 @@ export function GarmentEditor({layout, catalogue, onChange}: {
               const value = e.target.value
               if (/^\d{0,6}$/.test(value)) rowChange(i,j,{quantity:value === '' ? null : Number(value)})
             }}/></td>
+          <td className="rc-edit-comments"><textarea aria-label={t(`第${j+1}行备注`, `Row ${j+1} comments`)} rows={2} maxLength={4000}
+            value={r.comments ?? ''} onChange={e => rowChange(i,j,{comments:e.target.value || null})}/></td>
           <td><button type="button" aria-label={t(`删除第${j+1}行`, `Delete row ${j+1}`)} onClick={() =>
             update(i, {rows: g.rows.length === 1 ? [emptyRow()] : g.rows.filter((_, k) => k !== j)})}>×</button></td>
         </tr>)}</tbody></table>

@@ -18,6 +18,25 @@ function rowValues(table: HTMLElement, label: string) {
   return within(header.closest('tr')!).getAllByRole('cell').map(cell => cell.textContent?.trim())
 }
 
+it('shows optional Comments by size and identifies the matching colour without changing totals', () => {
+  const rows = [
+    {colour: 'Forest Green', size: '3XL', quantity: 2, comments: '00 SJ FISO, 04 FAGAVILI'},
+    {colour: 'Black', size: '3XL', quantity: 1, comments: '11 PETER'},
+    {colour: 'Black', size: 'XL', quantity: 1},
+  ]
+  const {rerender} = render(<GarmentTables layout={{...layout, groups: [{...adult, rows}]}}/>)
+  const table = screen.getByRole('table')
+  expect(screen.getByRole('columnheader', {name: /Comments/})).toBeVisible()
+  const comments = rowValues(table, '3XL').at(-1)
+  expect(comments).toMatch(/Forest Green.*00 SJ FISO, 04 FAGAVILI/)
+  expect(within(table).getByText('04 FAGAVILI')).toBeVisible()
+  expect(comments).toMatch(/Black.*11 PETER/)
+  expect(rowValues(table, 'XL').at(-1)).not.toContain('PETER')
+  expect(rowValues(table, '整单合计')).toContain('4')
+  rerender(<GarmentTables layout={layout}/>)
+  expect(screen.queryByText(/Comments/)).toBeNull()
+})
+
 it('counts garments, badges and business cards independently, including pending quantities', () => {
   const other = (heading: string, quantity: number | null): GarmentGroup => ({
     ...adult, heading, pricingKind: undefined, rows: [{colour: '', size: '', quantity}],

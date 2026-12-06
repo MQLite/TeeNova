@@ -59,7 +59,8 @@ internal sealed partial class ReceptionSheetPdfLayout
     {
         var groups = snapshot.Layout?.Groups ?? [];
         var hasQuantityDetails = groups.Any(group => CountsSeparately(group) ||
-            group.Rows.Any(row => row.Quantity.HasValue || !string.IsNullOrWhiteSpace(row.Colour) || !string.IsNullOrWhiteSpace(row.Size)));
+            group.Rows.Any(row => row.Quantity.HasValue || !string.IsNullOrWhiteSpace(row.Colour) ||
+                !string.IsNullOrWhiteSpace(row.Size) || !string.IsNullOrWhiteSpace(row.Comments)));
         var standard = groups.Length > 1 || hasQuantityDetails ? null :
             new ReceptionSheetPdfLayout(snapshot, Density.Standard)._pages;
         if (standard?.Count == 1) return standard;

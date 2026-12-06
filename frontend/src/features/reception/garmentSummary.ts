@@ -19,7 +19,7 @@ type IndexedGroup = {group: GarmentGroup; index: number; label: string}
 
 export function garmentSections(layout?: PrintLayout | null, t = chineseText) {
   if (!layout?.groups.some(group => countsSeparately(group) ||
-    group.rows.some(row => row.quantity != null || row.colour.trim() || row.size.trim()))) return null
+    group.rows.some(row => row.quantity != null || row.colour.trim() || row.size.trim() || row.comments?.trim()))) return null
   const buckets: Record<Audience, IndexedGroup[]> = {'成人': [], '童装': [], '其他': [], '单独统计': []}
   layout.groups.forEach((group, index) => {
     const heading = group.heading.trim()

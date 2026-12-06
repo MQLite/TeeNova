@@ -17,9 +17,48 @@ public class ReceptionRecognitionTests
     {
         var schema = OpenAiStrictSchema.Sanitize(ReceptionRecognition.Schema);
         var row = schema["properties"]!["layout"]!["properties"]!["groups"]!["items"]!["properties"]!["rows"]!["items"]!;
-        Assert.Equal(new[] { "colour", "size", "quantity" }, row["required"]!.AsArray().Select(x => x!.GetValue<string>()));
+        Assert.Equal(new[] { "colour", "size", "quantity", "comments" }, row["required"]!.AsArray().Select(x => x!.GetValue<string>()));
         Assert.False(row["additionalProperties"]!.GetValue<bool>());
         Assert.Contains("2026-11-23", ReceptionRecognition.Prompt(new DateTime(2026, 11, 22, 15, 0, 0, DateTimeKind.Utc)));
+    }
+
+    [Fact]
+    public void Groups_roster_entries_by_colour_and_size_without_losing_numbers_or_counting_them_as_quantities()
+    {
+        string[] sizes = ["3XL","XL","4XL","2XL","3XL","2XL","2XL","XL","2XL","4XL","2XL",
+            "3XL","2XL","XL","XL","2XL","XL","XL","XL","3XL","2xl"];
+        string[] names = ["SJ FISO","FARANI","JUKS SENEFILI","ANDREW","FAGAVILI","ALEX","AMITUANA'I FAASA'O",
+            "SONNY","SAVELIO","PAULO ETEUATI","MALOAUTASI","PETER","CHRISTIAN SUAMASI","MARK","TERRY",
+            "DAVE","MIKAELE","BEN","JAMES","MOKE","（姓名未提供）"];
+        var roster = sizes.Select((size, i) => new { colour = "Forest Green", size, quantity = 1, comments = $"{i:D2} {names[i]}" });
+        var json = System.Text.Json.Nodes.JsonNode.Parse(Reply)!;
+        json["layout"]!["groups"]![0]!["rows"] = JsonSerializer.SerializeToNode(roster);
+        var result = ReceptionRecognition.Validate(json.ToJsonString(), 24000);
+        using var doc = JsonDocument.Parse(result.CanonicalJson);
+        var rows = doc.RootElement.GetProperty("layout").GetProperty("groups")[0].GetProperty("rows").EnumerateArray()
+            .ToDictionary(r => r.GetProperty("size").GetString()!);
+        Assert.Equal(4, rows.Count);
+        Assert.Equal(new[] {"XL","2XL","3XL","4XL"}, rows.Keys);
+        Assert.Equal(new[] {7, 8, 4, 2}, new[] {"XL","2XL","3XL","4XL"}.Select(s => rows[s].GetProperty("quantity").GetInt32()));
+        foreach (var size in rows.Keys)
+            Assert.Equal(string.Join(", ", roster.Where(r => r.size.Equals(size, StringComparison.OrdinalIgnoreCase)).Select(r => r.comments)),
+                rows[size].GetProperty("comments").GetString());
+    }
+
+    [Fact]
+    public void Comments_do_not_merge_other_colours_or_resolve_uncertain_counts()
+    {
+        var json = System.Text.Json.Nodes.JsonNode.Parse(Reply)!;
+        json["layout"]!["groups"]![0]!["rows"] = System.Text.Json.Nodes.JsonNode.Parse("""
+            [{"colour":"Green","size":"XL","quantity":1,"comments":"00 A"},
+             {"colour":"Black","size":"XL","quantity":1,"comments":"01 B"},
+             {"colour":"Green","size":"XL","quantity":null,"comments":"02 C"}]
+            """);
+        var result = ReceptionRecognition.Validate(json.ToJsonString(), 24000);
+        var rows = JsonSerializer.Deserialize<ReceptionDraft>(result.CanonicalJson, JsonSerializerOptions.Web)!.Layout.Groups[0].Rows;
+        Assert.Equal(3, rows.Length);
+        Assert.Null(rows[2].Quantity);
+        Assert.Equal("02 C", rows[2].Comments);
     }
 
     [Fact]

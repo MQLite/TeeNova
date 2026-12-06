@@ -22,9 +22,11 @@ public static class ReceptionRecognition
 {
     public const string Contract = "reception-worksheet-v1";
     public const string BatchContract = "reception-batch-v1";
-    public const string PromptVersion = "reception-print-prompt-v2";
-    public const string TextPromptVersion = "reception-text-prompt-v1";
-    public const string BatchPromptVersion = "reception-batch-prompt-v1";
+    public const string PromptVersion = "reception-print-prompt-v3";
+    public const string TextPromptVersion = "reception-text-prompt-v2";
+    public const string BatchPromptVersion = "reception-batch-prompt-v2";
+    // Attempts queued before an upgrade still need the original input format.
+    internal static bool IsTextPrompt(string? version) => version is TextPromptVersion or "reception-text-prompt-v1";
     public static bool IsReceptionContract(string? contract) => contract is Contract or BatchContract;
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
@@ -37,7 +39,7 @@ public static class ReceptionRecognition
     {
         var received = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(createdAt, DateTimeKind.Utc),
             TimeZoneInfo.FindSystemTimeZoneById("Pacific/Auckland"));
-        var sourceInstructions = promptVersion == BatchPromptVersion
+        var sourceInstructions = promptVersion is BatchPromptVersion or "reception-batch-prompt-v1"
             ? """
               Compose one reception worksheet from the supplied batch of order documents. Read every page of each
               PDF, including photos or scans. Text and pasted descriptions are marked with physical line numbers.
@@ -60,7 +62,7 @@ public static class ReceptionRecognition
               evidence in its original language; leave quote empty for an image detail with no text. Explain partial
               or unresolved information so staff can choose safely. Do not add notes without a source reference.
               """
-            : promptVersion == TextPromptVersion
+            : IsTextPrompt(promptVersion)
             ? """
               Compose one printable A4 reception worksheet from the supplied order, which may include
               a chat transcript, an email or a pasted table. Read tabs and line breaks as table structure
@@ -79,6 +81,17 @@ public static class ReceptionRecognition
             Choose matrix for comparing sizes across colours, or rows for a long or irregular list.
             Within one garment/design group keep different colours as separate rows. Split distinct garment styles,
             print placements and designs into clearly named groups. Never mix garment colour with ink colour.
+            Put details specific to a size and colour in that row's comments. Return null when absent.
+            For a team roster, keep all wearers of the same design together and use matrix presentation.
+            Return one row per listed garment, quantity 1 unless a different quantity is explicit. The app
+            groups individual entries by size and colour. A roster number is text, never a quantity.
+            In comments keep the exact number and name together, in source order, preserving leading zeros,
+            spelling, spaces and apostrophes. Do not infer that an identifier must be printed.
+            If multiple identifiers already belong to one row, separate complete entries with a comma and space.
+            For example "00 SJ FISO 3XL" gives size "3XL", quantity 1, comments "00 SJ FISO".
+            "20.   2xl" in that roster gives size "2XL", quantity 1, comments "20（姓名未提供）".
+            Keep name-only entries too. Never invent a missing identifier or name. Flag unclear sizes for review.
+            Do not repeat the roster in group notes or add its summary counts as extra garments.
             When adult and kids sizes appear in the same source table, keep the same design wording and garment
             colours across their pricing groups so they can be displayed together. Read each quantity at its
             size, garment-colour and design intersection. Adult/kids subtotals and the overall total are checks,
@@ -141,8 +154,9 @@ public static class ReceptionRecognition
              "prints":{"type":"array","maxItems":12,"items":{"type":"object","additionalProperties":false,
                "required":["area","size"],"properties":{"area":{"type":"string"},"size":{"type":"string"}}}},
              "notes":{"type":"string"},"rows":{"type":"array","minItems":1,"maxItems":300,
-              "items":{"type":"object","additionalProperties":false,"required":["colour","size","quantity"],
+              "items":{"type":"object","additionalProperties":false,"required":["colour","size","quantity","comments"],
                "properties":{"colour":{"type":"string"},"size":{"type":"string"},
+               "comments":{"type":["string","null"],"maxLength":4000},
                "quantity":{"type":["integer","null"],"minimum":0,"maximum":999999}}}}}}}}}}}
         """;
 
@@ -184,9 +198,43 @@ public static class ReceptionRecognition
              && draft.TotalPrice == null && draft.Deposit == null && !(draft.Payments?.Length > 0))) throw invalid;
         if (batchSources == null ? draft.SourceNotes != null : !ValidSourceNotes(draft.SourceNotes, batchSources, preparedSources))
             throw invalid;
+        var groups = draft.Layout.Groups.Select(SummarizeIndividualRows).ToArray();
+        draft = draft with { Layout = draft.Layout with { Groups = groups } };
         var canonical = JsonSerializer.Serialize(draft, Json);
         var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(canonical)));
         return new(canonical, hash);
+    }
+
+    private static ReceptionGarmentGroup SummarizeIndividualRows(ReceptionGarmentGroup group)
+    {
+        // Only combine distinct, individually identified pieces. Leave ambiguous or bulk rows intact.
+        var cells = group.Rows.Select((row, index) => (row, index))
+            .GroupBy(item => (item.row.Colour, Size: item.row.Size.Trim().ToUpperInvariant()));
+        var rows = new List<(ReceptionSizeRow row, int index)>();
+        foreach (var cell in cells)
+        {
+            if (cell.Key.Size.Length == 0 || cell.Count() < 2 ||
+                cell.Any(item => item.row.Quantity != 1 || string.IsNullOrWhiteSpace(item.row.Comments)))
+            {
+                rows.AddRange(cell);
+                continue;
+            }
+            var entries = cell.Select(item => item.row.Comments!.Trim()).ToArray();
+            var comments = string.Join(", ", entries);
+            if (comments.Length > 4000 || entries.Distinct(StringComparer.OrdinalIgnoreCase).Count() != entries.Length)
+            {
+                rows.AddRange(cell);
+                continue;
+            }
+            var (first, index) = cell.First();
+            rows.Add((first with { Size = cell.Key.Size, Quantity = entries.Length, Comments = comments }, index));
+        }
+        if (rows.Count == group.Rows.Length) return group;
+        string[] sizes = ["XXS", "XS", "S", "M", "L", "XL", "2XL", "3XL", "4XL", "5XL", "6XL", "7XL", "8XL"];
+        var ordered = rows.OrderBy(item => item.index).Select(item => item.row).ToArray();
+        if (ordered.All(r => sizes.Contains(r.Size, StringComparer.OrdinalIgnoreCase)))
+            ordered = ordered.OrderBy(r => Array.IndexOf(sizes, r.Size.ToUpperInvariant())).ToArray();
+        return group with { Rows = ordered };
     }
 
     private static bool ValidSourceNotes(ReceptionSourceNote[]? notes,
