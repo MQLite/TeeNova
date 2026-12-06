@@ -23,6 +23,22 @@ public class ReceptionRecognitionTests
     }
 
     [Fact]
+    public void Keeps_conditional_unit_prices_even_without_an_order_total_or_garments()
+    {
+        const string prices = "单面 $20/件\n双面 $25/件\n50 件以上双面 $22/件";
+        var json = JsonSerializer.Serialize(new { customer = "", phone = "", pickupDate = (string?)null,
+            instructions = "", layout = new { title = "报价", groups = Array.Empty<object>(), unitPrices = prices } });
+        using var doc = JsonDocument.Parse(ReceptionRecognition.Validate(json, 24000).CanonicalJson);
+        Assert.Equal(prices, doc.RootElement.GetProperty("layout").GetProperty("unitPrices").GetString());
+        Assert.Equal(JsonValueKind.Null, doc.RootElement.GetProperty("totalPrice").ValueKind);
+        foreach (var schema in new[] { ReceptionRecognition.Schema, ReceptionRecognition.BatchSchema })
+        {
+            var layout = OpenAiStrictSchema.Sanitize(schema)["properties"]!["layout"]!;
+            Assert.Contains("unitPrices", layout["required"]!.AsArray().Select(x => x!.GetValue<string>()));
+        }
+    }
+
+    [Fact]
     public void Stores_model_layout_and_preserves_unknown_quantity()
     {
         var result = ReceptionRecognition.Validate(Reply, 24000);

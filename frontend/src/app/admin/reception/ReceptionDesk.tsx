@@ -538,6 +538,7 @@ function DeskContent({initialSheet}: {initialSheet?: string}) {
           [t('客户姓名', 'Customer name'), recovered.customer], [t('联系电话', 'Contact phone'), recovered.phone], [t('预计可取日期', 'Expected pickup date'), recovered.pickupDate],
           [t('总价', 'Total price'), displayAmount(recovered.totalPrice, t)], [t('订金', 'Deposit'), displayAmount(recovered.deposit, t)],
           [t('实际已付款', 'Payments received'), recovered.payments?.map(payment => displayPayment(payment, t)).join(t('、', ', '))],
+          [t('单价明细', 'Unit prices'), recovered.layout?.unitPrices],
           [t('工作单标题', 'Work order title'), recovered.layout?.title], [t('制作说明', 'Production instructions'), recovered.instructions],
         ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || t('未填写', 'Not entered')}</dd></div>)}</dl>
         {!!recovered.layout?.groups.length && <details><summary>{t('已保存的服装分组', 'Saved garment groups')}</summary>

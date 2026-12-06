@@ -92,6 +92,14 @@ public static class ReceptionRecognition
             when applicable. B&F means both FRONT_CENTER and BACK_CENTER. Use written print sizes
             such as A3, A4, A5, B3 or LOGO_SIZE; leave an unspecified size empty. Preserve unclear wording
             in the notes. Do not invent a print or calculate a monetary estimate.
+            In layout.unitPrices transcribe every explicit unit price from handwriting, supplemental descriptions
+            or other order evidence, including alternatives and quantity tiers. Use one line per distinct rate.
+            Keep the applicable product, size, print option, quantity range and other stated conditions together
+            with the exact amount, currency and unit. For example, "单面 $20/件" and "双面 20 件起 $23/件"
+            belong on separate lines. Preserve zero. Apply clear corrections only to the matching rate.
+            Never derive rates from totals, or totals from rates. Exclude deposits, payments and order totals.
+            If a rate or its scope is unclear or disputed, retain the wording marked 待确认. Return null when absent.
+            For batch input cite rate evidence and conflicts in sourceNotes with field "unitPrices".
             Keep B&F (front and back) and other print instructions with the correct group. Use empty strings for
             unwritten text and null for unknown quantities. Preserve explicit zero. Do not infer missing counts,
             duplicate rows or add totals to the rows; the app computes totals. Place uncertain readings,
@@ -124,8 +132,9 @@ public static class ReceptionRecognition
             "required":["amount","method"],"properties":{"amount":{"type":"number","minimum":0,"maximum":99999999.99},
             "method":{"type":"string","enum":["EFTPOS","Cash","Transfer"]}}}},
           "pickupDate":{"type":["string","null"],"format":"date"},"instructions":{"type":"string"},
-          "layout":{"type":"object","additionalProperties":false,"required":["title","groups"],
-           "properties":{"title":{"type":"string"},"groups":{"type":"array","maxItems":40,
+          "layout":{"type":"object","additionalProperties":false,"required":["title","groups","unitPrices"],
+           "properties":{"title":{"type":"string"},"unitPrices":{"type":["string","null"],"maxLength":4000},
+            "groups":{"type":"array","maxItems":40,
             "items":{"type":"object","additionalProperties":false,"required":["heading","presentation","notes","rows","pricingKind","prints"],
              "properties":{"heading":{"type":"string"},"presentation":{"type":"string","enum":["matrix","rows"]},
              "pricingKind":{"type":"string","enum":["tee","hoodie","kidsTee","kidsHoodie","unlinked"]},
@@ -171,6 +180,7 @@ public static class ReceptionRecognition
             !ReceptionSheet.ValidAmount(draft.TotalPrice) || !ReceptionSheet.ValidAmount(draft.Deposit) ||
             !ReceptionSheet.ValidPayments(draft.Payments) ||
             (draft.Layout.Groups.Length == 0 && string.IsNullOrWhiteSpace(draft.Instructions)
+             && string.IsNullOrWhiteSpace(draft.Layout.UnitPrices)
              && draft.TotalPrice == null && draft.Deposit == null && !(draft.Payments?.Length > 0))) throw invalid;
         if (batchSources == null ? draft.SourceNotes != null : !ValidSourceNotes(draft.SourceNotes, batchSources, preparedSources))
             throw invalid;

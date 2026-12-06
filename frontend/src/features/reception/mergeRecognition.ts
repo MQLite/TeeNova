@@ -3,7 +3,7 @@ import type { GarmentGroup, Worksheet, WorksheetPayment } from './worksheet'
 export const recognitionLabels = {
   customer: '客户姓名', phone: '联系电话', pickupDate: '预计可取日期', instructions: '制作说明',
   totalPrice: '总价（NZD）', deposit: '订金（NZD）', title: '工作单标题', groups: '服装分组明细',
-  payments: '实际已付款',
+  payments: '实际已付款', unitPrices: '单价明细',
 }
 export type RecognitionField = keyof typeof recognitionLabels
 type FieldValue = string | number | GarmentGroup[] | WorksheetPayment[] | null | undefined
@@ -51,6 +51,7 @@ export function mergeRecognition(current: Worksheet, incoming: Worksheet,
   if (incoming.layout) {
     sheet.layout = {
       title: choose('title', current.layout?.title ?? '', incoming.layout.title),
+      unitPrices: choose('unitPrices', current.layout?.unitPrices, incoming.layout.unitPrices),
       groups: choose('groups', current.layout?.groups ?? [], incoming.layout.groups),
     }
   }

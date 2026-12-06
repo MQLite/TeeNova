@@ -16,6 +16,8 @@ export function PrintSheet({ sheet, received, id, estimate }: { sheet: Worksheet
       [t('关联服装预计费用', 'Estimated garment cost'), estimate], [t('总价', 'Total price'), displayAmount(sheet.totalPrice, t)], [t('订金', 'Deposit'), displayAmount(sheet.deposit, t)],
       ...(sheet.payments?.length ? [[t('实际已付款', 'Payments received'), sheet.payments.map(p => displayPayment(p, t)).join(t('、', ', '))]] : [])].map(([key, value]) =>
         <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>
+    {sheet.layout?.unitPrices?.trim() && <><h2>{t('单价明细', 'Unit prices')}</h2>
+      <div style={{whiteSpace: 'pre-wrap'}}>{sheet.layout.unitPrices}</div></>}
     <GarmentTables layout={sheet.layout}/>
     {sheet.instructions && <><h2>{t('制作说明', 'Production notes')}</h2><div className="print-instructions">{sheet.instructions}</div></>}
   </article>, document.body)

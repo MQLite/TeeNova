@@ -179,6 +179,7 @@ public class ReceptionSheetsController(IRepository<ReceptionSheet, Guid> sheets,
         if (id == Guid.Empty || input.Layout?.IsValid() == false || !ReceptionSheet.ValidPayments(input.Payments) || !ReceptionSheet.ValidAmount(input.TotalPrice) ||
             !ReceptionSheet.ValidAmount(input.Deposit) || (input.Version == null && string.IsNullOrWhiteSpace(input.Customer) &&
             string.IsNullOrWhiteSpace(input.Phone) && input.PickupDate == null && string.IsNullOrWhiteSpace(input.Instructions) &&
+            string.IsNullOrWhiteSpace(input.Layout?.UnitPrices) &&
             !(input.Layout?.Groups.Length > 0) && !(strokes?.Length > 0) && input.SourcePhoto == null && input.SourceText == null &&
             input.Materials == null && input.TotalPrice == null && input.Deposit == null && !(input.Payments?.Length > 0)))
             return BadRequest();

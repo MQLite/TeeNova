@@ -22,7 +22,7 @@ function AmountInput({label, value, change}: {label: string; value?: number | nu
 }
 
 export function SheetAmounts({sheet, onChange, estimate}: {sheet: Worksheet;
-  onChange: <K extends 'totalPrice' | 'deposit' | 'payments'>(field: K, value: Worksheet[K]) => void;
+  onChange: <K extends 'totalPrice' | 'deposit' | 'payments' | 'layout'>(field: K, value: Worksheet[K]) => void;
   estimate: {text: string; retry?: () => void}}) {
   const { t } = useReceptionLanguage()
   const payments = sheet.payments ?? []
@@ -35,6 +35,15 @@ export function SheetAmounts({sheet, onChange, estimate}: {sheet: Worksheet;
     </div>
     <AmountInput label={t('总价', 'Total price')} value={sheet.totalPrice} change={n => onChange('totalPrice', n)}/>
     <AmountInput label={t('订金', 'Deposit')} value={sheet.deposit} change={n => onChange('deposit', n)}/>
+    <label className="rc-unit-prices">{t('单价明细', 'Unit prices')}
+      <textarea rows={Math.min(10, Math.max(2, sheet.layout?.unitPrices?.split('\n').length ?? 0))}
+        maxLength={4000} value={sheet.layout?.unitPrices ?? ''}
+        placeholder={t('每行一种条件，例如 单面 $20/件', 'One rate per line, e.g. single-sided $20 each')}
+        onChange={e => onChange('layout', {
+          ...(sheet.layout ?? { title: t('接待工作单', 'Reception worksheet'), groups: [] }),
+          unitPrices: e.target.value || null,
+        })}/>
+    </label>
     <fieldset className="rc-payments"><legend>{t('实际已付款', 'Payments received')}</legend>
       {payments.map((payment, i) => <div className="rc-payment-row" key={i}>
         <AmountInput label={t(`第 ${i + 1} 笔实付金额`, `Payment ${i + 1} amount`)} value={payment.amount} change={amount => revise(i, {amount})}/>

@@ -11,12 +11,15 @@ it('labels excluded print charges on both the screen and printed estimate as the
   vi.spyOn(estimate, 'loadEstimateCatalogue').mockResolvedValue({areas: [], sizes: [], products: []})
   vi.spyOn(estimate, 'quoteEstimate').mockResolvedValue(45)
   const printed = {...plain, heading: '蓝衣', prints: [{area: 'FRONT_CENTER', size: 'A3'}]}
+  const initial = {title: '工单', groups: [plain], unitPrices: '单面 $20/件'}
   const {result, rerender} = renderHook(
-    layout => useReceptionEstimate(layout, ''), {initialProps: {title: '工单', groups: [plain]}},
+    layout => useReceptionEstimate(layout, ''), {initialProps: initial},
   )
   await waitFor(() => expect(result.current.text).toBe('NZ$45.00（仅计衣价，不含印花费）'))
   expect(result.current.printText).toBe(result.current.text)
-  rerender({title: '工单', groups: [plain, printed]})
+  rerender({...initial, unitPrices: '双面 $25/件'})
+  expect(result.current.text).toBe('NZ$45.00（仅计衣价，不含印花费）')
+  rerender({...initial, groups: [plain, printed]})
   await waitFor(() => expect(result.current.text).toBe('NZ$45.00（「白衣」不含印花费）'))
   expect(result.current.printText).toBe(result.current.text)
 })

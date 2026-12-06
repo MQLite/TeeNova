@@ -27,6 +27,21 @@ public sealed class ReceptionSheetPdfTests
         Assert.True(responses.Deleted);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Prints_each_saved_unit_price_with_its_condition(bool includeGarments)
+    {
+        var layout = new ReceptionPrintLayout("报价", includeGarments ? Snapshot().Layout!.Groups : [],
+            "单面 $20/件\n双面 $25/件");
+        var sheet = new ReceptionSheet(SheetId, "", "", null, "", JsonSerializer.Serialize(layout));
+        var lines = ReceptionSheetPdfLayout.Build(ReceptionSheetPdfSnapshot.FromSheet(sheet))
+            .SelectMany(page => page.Lines).Select(line => line.Text).ToArray();
+        Assert.Contains("单价明细", lines);
+        Assert.Contains("单面 $20/件", lines);
+        Assert.Contains("双面 $25/件", lines);
+    }
+
     [Fact]
     public async Task Rejects_a_pdf_whose_table_row_differs_from_the_saved_version()
     {

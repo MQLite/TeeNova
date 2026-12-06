@@ -4,10 +4,11 @@ import { formatPaymentAmount } from '@/lib/money'
 import { defaultDoubleSidedPrintSize, garmentKind, hasSeparateBanner, loadEstimateCatalogue, quoteEstimate, type EstimateCatalogue } from './estimate'
 import type { PrintLayout } from './worksheet'
 
-type EstimateResult = {layout: PrintLayout; status: 'quoted' | 'failed'; text: string}
+type EstimateResult = {groups: PrintLayout['groups']; status: 'quoted' | 'failed'; text: string}
 
 export function useReceptionEstimate(layout: PrintLayout | null | undefined, instructions: string, t = chineseText) {
-  const linked = layout?.groups.some(g => garmentKind(g) !== 'unlinked') ?? false
+  const groups = layout?.groups
+  const linked = groups?.some(g => garmentKind(g) !== 'unlinked') ?? false
   const [attempt, setAttempt] = useState(0)
   const [catalogue, setCatalogue] = useState<EstimateCatalogue>()
   const [catalogueError, setCatalogueError] = useState(false)
@@ -24,23 +25,23 @@ export function useReceptionEstimate(layout: PrintLayout | null | undefined, ins
   }, [linked, attempt])
   useEffect(() => {
     setResult(undefined)
-    if (!layout || !catalogue || !linked) return
+    if (!groups || !catalogue || !linked) return
     const request = new AbortController()
     const timer = window.setTimeout(async () => {
       let next: EstimateResult
       try {
-        const amount = await quoteEstimate(layout.groups, catalogue, request.signal, t)
-        next = {layout, status: 'quoted', text: formatPaymentAmount(amount)}
+        const amount = await quoteEstimate(groups, catalogue, request.signal, t)
+        next = {groups, status: 'quoted', text: formatPaymentAmount(amount)}
       } catch (e) {
-        next = {layout, status: 'failed', text: e instanceof Error ? e.message : t('暂时无法估价。', 'Estimate temporarily unavailable.')}
+        next = {groups, status: 'failed', text: e instanceof Error ? e.message : t('暂时无法估价。', 'Estimate temporarily unavailable.')}
       }
       if (!request.signal.aborted) setResult(next)
     }, 350)
     return () => { clearTimeout(timer); request.abort() }
-  }, [layout, catalogue, linked, t])
+  }, [groups, catalogue, linked, t])
   const hasBanner = hasSeparateBanner(layout, instructions)
   const excluded = hasBanner || layout?.groups.some(g => garmentKind(g) === 'unlinked')
-  const currentResult = result?.layout === layout ? result : undefined
+  const currentResult = result?.groups === groups ? result : undefined
   const linkedGroups = layout?.groups.filter(g => garmentKind(g) !== 'unlinked') ?? []
   const garmentOnlyGroups = linkedGroups.filter(g => g.prints?.length === 0)
   const defaults = new Set(linkedGroups.flatMap(g => g.prints?.filter(p => !p.size.trim())

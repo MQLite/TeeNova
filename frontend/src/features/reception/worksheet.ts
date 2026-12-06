@@ -15,7 +15,7 @@ export function countsSeparately(group: GarmentGroup) {
   return group.separateQuantity ?? /(?<![a-z0-9])(?:badges?|business[\s-]*cards?|banners?|stickers?|labels?|signage)(?![a-z0-9])|徽章|胸章|胸牌|名片|横幅|横额|旗帜|贴纸|标签|标牌/i.test(product)
 }
 
-export interface PrintLayout { title: string; groups: GarmentGroup[] }
+export interface PrintLayout { title: string; groups: GarmentGroup[]; unitPrices?: string | null }
 export const paymentMethods = ['EFTPOS', 'Cash', 'Transfer'] as const
 export const maxWorksheetPayments = 40
 export interface WorksheetPayment { amount: number | null; method: typeof paymentMethods[number] | '' }
@@ -47,7 +47,8 @@ export const todayInAuckland = () => new Intl.DateTimeFormat('sv-SE', {
 
 export function hasSheetContent(sheet: Worksheet) {
   return Boolean(sheet.customer.trim() || sheet.phone.trim() || sheet.pickupDate ||
-    sheet.instructions.trim() || sheet.layout?.groups.length || sheet.totalPrice != null || sheet.deposit != null ||
+    sheet.instructions.trim() || sheet.layout?.groups.length || sheet.layout?.unitPrices?.trim() ||
+    sheet.totalPrice != null || sheet.deposit != null ||
     sheet.payments?.length)
 }
 export function missingSheetHeadings(layout?: PrintLayout | null, t = chineseText): string[] {

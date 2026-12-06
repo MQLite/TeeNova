@@ -68,6 +68,21 @@ function startBatch() {
   return screen.getByLabelText('补充描述（选填）')
 }
 
+it('shows and saves editable conditional unit prices without setting an order total', async () => {
+  const prices = '单面 $20/件\n双面 $25/件'
+  const layout = { title: '队服', groups: [], unitPrices: prices }
+  vi.mocked(recognizeMaterials).mockResolvedValueOnce({ ...blankWorksheet, layout })
+  fireEvent.change(startBatch(), { target: { value: prices } })
+  fireEvent.click(screen.getByRole('button', { name: '生成工作单草稿' }))
+  const field = await screen.findByRole('textbox', { name: '单价明细' })
+  expect(field).toHaveValue(prices)
+  expect(screen.getByRole('textbox', { name: '总价（NZD）' })).toHaveValue('')
+  const edited = prices + '\n童装 $15/件'
+  fireEvent.change(field, { target: { value: edited } })
+  fireEvent.click(screen.getByRole('button', { name: '保存到取货列表' }))
+  await waitFor(() => expect(vi.mocked(saveSheet).mock.calls[0]?.[1].layout).toEqual({ ...layout, unitPrices: edited }))
+})
+
 it('prevents a superseded file result from overwriting an edited description', async () => {
   let finish!: (result: MaterialsResult) => void
   vi.mocked(recognizeMaterials).mockReturnValueOnce(new Promise(resolve => { finish = resolve }))

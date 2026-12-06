@@ -9,10 +9,12 @@ public sealed record ReceptionGarmentGroup(string Heading, string Presentation, 
     string? PricingKind = null, ReceptionPrintSpec[]? Prints = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? SeparateQuantity = null);
 
-public sealed record ReceptionPrintLayout(string Title, ReceptionGarmentGroup[] Groups)
+public sealed record ReceptionPrintLayout(string Title, ReceptionGarmentGroup[] Groups,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? UnitPrices = null)
 {
     public bool IsValid() =>
         Title is { Length: > 0 and <= 160 } && !string.IsNullOrWhiteSpace(Title) &&
+        UnitPrices is null or { Length: <= 4000 } &&
         Groups is { Length: <= 40 } &&
         Groups.All(g => g != null && g.Heading is { Length: > 0 and <= 200 } &&
             g.Presentation is "matrix" or "rows" && g.Notes is { Length: <= 4000 } &&
