@@ -22,7 +22,7 @@ import { ReceptionQueue } from './ReceptionQueue'
 import { WorksheetValue } from './RecognitionReview'
 import { OriginalText, StoredOriginalText, TextEditor, useTextOriginal } from './TextOriginal'
 import { advanceSheet, fetchSheet, generateSheetPdf, saveSheet, stages, type SavedSheet, type SheetPdf, type Stage } from './sheets'
-import { displayAmount, displayPayment, SheetAmounts } from './SheetAmounts'
+import { displayAmount, displayPayment, SheetAmounts, UnitPricesInput } from './SheetAmounts'
 import { ApiError } from '@/lib/api-client'
 import { formatNzDate } from '@/lib/datetime'
 import './reception.css'
@@ -42,6 +42,10 @@ function DeskContent({initialSheet}: {initialSheet?: string}) {
   const [openingId, setOpeningId] = useState<string>()
   const [queueMessage, setQueueMessage] = useState<{id: string; stage?: Stage}>()
   const [view, setView] = useState<'write' | 'review' | 'queue'>('queue')
+  const reviewHeading = useRef<HTMLHeadingElement>(null)
+  useEffect(() => {
+    if (view === 'review') reviewHeading.current?.focus()
+  }, [view])
   const activeView = useRef(view)
   activeView.current = view
   const [sheet, setSheet] = useState<Worksheet>(blankWorksheet)
@@ -595,6 +599,7 @@ function DeskContent({initialSheet}: {initialSheet?: string}) {
             setDrawing(true)
             markDirty()
           }} onChange={inkChanged}/></div>
+        {view === 'write' && <UnitPricesInput layout={sheet.layout} disabled={editsLocked} onChange={layout => edit('layout', layout)}/>}
         <fieldset disabled={editsLocked}><SheetAmounts sheet={sheet} onChange={edit} estimate={estimate}/></fieldset>
         {missing.length > 0 && <p className="rc-error" role="status">{t(`请到「核对工作单」补填${missing.join('、')}后保存。`, `In Review work order, enter the ${missing.join(', ')} before saving.`)}</p>}
         <div className="rc-actions rc-end">
@@ -605,7 +610,7 @@ function DeskContent({initialSheet}: {initialSheet?: string}) {
       </section>
       {view === 'review' && <section className="rc-detail">
         <header className="rc-detail-header rc-heading">
-          <div className="rc-detail-title"><h1>{record ? t('编辑工作单', 'Edit work order') : t('核对工作单', 'Review work order')}</h1>
+          <div className="rc-detail-title"><h1 ref={reviewHeading} tabIndex={-1}>{record ? t('编辑工作单', 'Edit work order') : t('核对工作单', 'Review work order')}</h1>
             <span className="rc-sheet-state" data-tone={saveTone} aria-live="polite">{displayState}</span></div>
           <div className="rc-actions">
             {record && <StageControl key={record.id + record.version} stage={record.stage}
@@ -621,6 +626,7 @@ function DeskContent({initialSheet}: {initialSheet?: string}) {
         {tooManyPayments && <p className="rc-error" role="status">{t(`付款记录最多可保存 ${maxWorksheetPayments} 笔，当前有 ${sheet.payments?.length} 笔。请核对后再保存。`, `There are ${sheet.payments?.length} payments. The limit is ${maxWorksheetPayments}. Review the payments before saving.`)}</p>}
         {invalidTextEdit && <p className="rc-error">{t('请到「接单录入」修改文字原稿后保存。', 'Update the source text in Order entry before saving.')}</p>}
         {invalidMaterials && <p className="rc-error">{receptionMessage(invalidMaterials, language)}</p>}
+        <UnitPricesInput layout={sheet.layout} disabled={editsLocked} onChange={layout => edit('layout', layout)}/>
         {!!materials.items.length && <MaterialTabs tabs={materialTabs}/>}
         <div className="rc-review rc-detail-grid" data-material-tab={materials.items.length ? materialTabs.tab : undefined}>
           <div className="rc-detail-aside">

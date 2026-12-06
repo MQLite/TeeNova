@@ -74,13 +74,26 @@ it('shows and saves editable conditional unit prices without setting an order to
   vi.mocked(recognizeMaterials).mockResolvedValueOnce({ ...blankWorksheet, layout })
   fireEvent.change(startBatch(), { target: { value: prices } })
   fireEvent.click(screen.getByRole('button', { name: '生成工作单草稿' }))
-  const field = await screen.findByRole('textbox', { name: '单价明细' })
+  const heading = await screen.findByRole('heading', { name: '核对工作单' })
+  expect(heading).toHaveFocus()
+  const field = screen.getByRole('textbox', { name: '单价明细' })
   expect(field).toHaveValue(prices)
   expect(screen.getByRole('textbox', { name: '总价（NZD）' })).toHaveValue('')
   const edited = prices + '\n童装 $15/件'
   fireEvent.change(field, { target: { value: edited } })
   fireEvent.click(screen.getByRole('button', { name: '保存到取货列表' }))
   await waitFor(() => expect(vi.mocked(saveSheet).mock.calls[0]?.[1].layout).toEqual({ ...layout, unitPrices: edited }))
+})
+
+it('shows saved rates above the source and order panes when reopening a work order', async () => {
+  const unitPrices = 'XL–3XL T恤 $25/件\n徽章（50 枚）$2/枚'
+  vi.mocked(fetchSheet).mockResolvedValueOnce({ ...saved, layout: { title: '队服', groups: [], unitPrices } })
+  render(<ReceptionDesk initialSheet={saved.id} />)
+  const field = await screen.findByRole('textbox', { name: '单价明细' })
+  expect(field).toBeVisible()
+  expect(field).toHaveValue(unitPrices)
+  const panes = screen.getByLabelText('客户姓名').closest('[data-material-tab]')!
+  expect(field.compareDocumentPosition(panes) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 })
 
 it('prevents a superseded file result from overwriting an edited description', async () => {

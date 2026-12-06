@@ -130,7 +130,9 @@
 .rc-text-original pre { max-height: 55dvh; overflow: auto; padding: 12px; margin: 0; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; }
 .rc-text-original > button { display: none; }
 .rc-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
-.rc-unit-prices, .rc-payments { grid-column: 1 / -1; min-width: 0; }
+.rc-payments { grid-column: 1 / -1; min-width: 0; }
+.reception-desk label.rc-unit-prices { margin-block: 10px 14px; font-weight: 650; }
+.rc-unit-prices textarea { field-sizing: content; max-height: 16rem; font-weight: 400; }
 .rc-payment-row { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: end; margin-bottom: 6px; }
 .rc-payment-row label { flex: 1 1 120px; min-width: 0; }
 .rc-payment-row select { min-height: 44px; padding-inline: 8px; border: 1px solid var(--border-control); border-radius: 8px; }
