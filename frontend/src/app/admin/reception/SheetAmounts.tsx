@@ -36,7 +36,7 @@ export function UnitPricesInput({layout, disabled, onChange}: {
   </label>
 }
 
-export function SheetAmounts({sheet, onChange, estimate}: {sheet: Worksheet;
+export function SheetAmounts({sheet, onChange, estimate, hidePrices}: {sheet: Worksheet; hidePrices?: boolean;
   onChange: <K extends 'totalPrice' | 'deposit' | 'payments'>(field: K, value: Worksheet[K]) => void;
   estimate: {text: string; retry?: () => void}}) {
   const { t } = useReceptionLanguage()
@@ -45,11 +45,20 @@ export function SheetAmounts({sheet, onChange, estimate}: {sheet: Worksheet;
     onChange('payments', payments.map((payment, i) => i === index ? { ...payment, ...patch } : payment))
   }
   return <div className="rc-fields">
+    {hidePrices && (sheet.layout?.unitPrices || sheet.totalPrice != null || sheet.deposit != null) &&
+      <div className="whitespace-pre-line break-words">
+        <strong>{t('当前工单金额（NZD）', 'Current work order prices (NZD)')}</strong>
+        {sheet.layout?.unitPrices && <div>{t('单价', 'Unit price')} · {sheet.layout.unitPrices}</div>}
+        {sheet.totalPrice != null && <div>{t('总价', 'Total price')} · {displayAmount(sheet.totalPrice, t)}</div>}
+        {sheet.deposit != null && <div>{t('订金', 'Deposit')} · {displayAmount(sheet.deposit, t)}</div>}
+      </div>}
     <div>{t('关联服装预计费用（NZD）', 'Estimated garment cost (NZD)')}<div aria-live="polite">{estimate.text}</div>
       {estimate.retry && <button type="button" onClick={estimate.retry}>{t('刷新估价', 'Refresh estimate')}</button>}
     </div>
-    <AmountInput label={t('总价', 'Total price')} value={sheet.totalPrice} change={n => onChange('totalPrice', n)}/>
-    <AmountInput label={t('订金', 'Deposit')} value={sheet.deposit} change={n => onChange('deposit', n)}/>
+    {!hidePrices && <>
+      <AmountInput label={t('总价', 'Total price')} value={sheet.totalPrice} change={n => onChange('totalPrice', n)}/>
+      <AmountInput label={t('订金', 'Deposit')} value={sheet.deposit} change={n => onChange('deposit', n)}/>
+    </>}
     <fieldset className="rc-payments"><legend>{t('实际已付款', 'Payments received')}</legend>
       {payments.map((payment, i) => <div className="rc-payment-row" key={i}>
         <AmountInput label={t(`第 ${i + 1} 笔实付金额`, `Payment ${i + 1} amount`)} value={payment.amount} change={amount => revise(i, {amount})}/>

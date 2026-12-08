@@ -26,7 +26,8 @@ export function DeleteArtworkButton({ name, source, path, onDeleted, onConflict,
 }) {
   const {t} = useReceptionLanguage()
   return <ConfirmDelete label={t('删除设计稿', 'Delete artwork')} heading={t('确认删除这份设计稿？', 'Delete this artwork?')} disabled={disabled}
-    detail={source === 'upload' ? t('这份设计稿将从网站移除。', 'This artwork will be removed from the site.') : t('这份设计稿将从网站移除。Gmail 原邮件和附件会保留。', 'This artwork will be removed from the site. The original Gmail message and attachments will be kept.')}
+    detail={source === 'history' ? t('只删除此副本，其他工单的设计稿会保留。', 'Only this copy will be removed. Artwork on other orders will be kept.') :
+      source === 'upload' ? t('这份设计稿将从网站移除。', 'This artwork will be removed from the site.') : t('这份设计稿将从网站移除。Gmail 原邮件和附件会保留。', 'This artwork will be removed from the site. The original Gmail message and attachments will be kept.')}
     remove={() => adminApiClient.delete<void>(path)} onConflict={onConflict} onDeleted={onDeleted}>
     <p><strong>{name}</strong></p>
   </ConfirmDelete>

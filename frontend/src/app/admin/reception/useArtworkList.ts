@@ -7,7 +7,8 @@ export const pendingArtworkPath = '/api/gmail-reception/pending'
 export type PendingArtwork = Artwork & { sender: string; subject: string; received: string; newCustomer: string | null }
 
 export function pendingArtworkDetails(item: PendingArtwork, t = chineseText) {
-  const source = item.source === 'upload' ? t('本地上传', 'Local upload') : item.sender ? 'Gmail · ' + item.sender : t('Gmail 附件', 'Gmail attachment')
+  const source = item.source === 'history' ? t('历史工单副本', 'Copy from past order') :
+    item.source === 'upload' ? t('本地上传', 'Local upload') : item.sender ? 'Gmail · ' + item.sender : t('Gmail 附件', 'Gmail attachment')
   const time = new Date(item.received).toLocaleString(t('zh-NZ', 'en-NZ'), { timeZone: 'Pacific/Auckland' })
   return source + (item.sender ? ' · ' : t(' · 退回时间 · ', ' · Returned · ')) + time
 }

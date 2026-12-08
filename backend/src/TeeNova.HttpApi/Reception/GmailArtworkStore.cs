@@ -19,6 +19,7 @@ internal sealed record PendingArtwork(Guid Id, string Name, string Sender, strin
 internal sealed class GmailArtworkStore(string root)
 {
     private const string UploadMailbox = "local-upload";
+    private const string HistoryMailbox = "worksheet-history";
 
     internal static GmailArtworkStore Configured(IConfiguration config, IHostEnvironment host, IOptions<PrivateObjectStorageOptions> options)
     {
@@ -27,7 +28,10 @@ internal sealed class GmailArtworkStore(string root)
         return new(LocalPrivateObjectStorage.PreparePrivateDirectory(host.ContentRootPath, path, options.Value.ForbiddenPathPrefixes));
     }
 
-    private static string Source(string mailbox) => mailbox == UploadMailbox ? "upload" : "gmail";
+    private static string Source(string mailbox) => mailbox switch
+    {
+        UploadMailbox => "upload", HistoryMailbox => "history", _ => "gmail"
+    };
 
     private SqliteConnection Open()
     {
@@ -204,6 +208,30 @@ internal sealed class GmailArtworkStore(string root)
         return cmd.ExecuteNonQuery() == 1;
     }
 
+    public bool Reuse(Guid source, Guid file, Guid target)
+    {
+        if (source == Guid.Empty || target == Guid.Empty || source == target) return false;
+        using var db = Open();
+        using var cmd = db.CreateCommand();
+        // Copy inside SQLite so deletion, previews and Gmail retries stay independent.
+        // The existing unique intake key makes a repeated request for this pair harmless.
+        cmd.CommandText = """
+            INSERT INTO Artwork(Id,Sheet,Mailbox,Message,Slot,Name,Mime,Content)
+            SELECT $id,$target,$history,$key,0,Name,Mime,Content FROM Artwork
+            WHERE Id=$file AND Sheet=$source
+              AND NOT EXISTS(SELECT 1 FROM RetiredSheet WHERE Id IN ($source,$target))
+            ON CONFLICT(Mailbox,Message,Slot) DO UPDATE SET Sheet=excluded.Sheet
+            WHERE Artwork.Sheet=excluded.Sheet
+            """;
+        cmd.Parameters.AddWithValue("$id", Guid.NewGuid().ToString());
+        cmd.Parameters.AddWithValue("$source", source.ToString());
+        cmd.Parameters.AddWithValue("$file", file.ToString());
+        cmd.Parameters.AddWithValue("$target", target.ToString());
+        cmd.Parameters.AddWithValue("$history", HistoryMailbox);
+        cmd.Parameters.AddWithValue("$key", $"{target}/{file}");
+        return cmd.ExecuteNonQuery() == 1;
+    }
+
     public List<GmailFileInfo> List(Guid sheet)
     {
         using var db = Open();
@@ -217,14 +245,15 @@ internal sealed class GmailArtworkStore(string root)
     }
 
     // Candidates for recovery if the process stopped after the main database committed a deletion.
-    public List<Guid> LinkedSheets()
+    public List<Guid> LinkedSheets(bool includeReservations = true)
     {
         using var db = Open();
         using var cmd = db.CreateCommand();
         cmd.CommandText = """
             SELECT DISTINCT Sheet FROM Artwork WHERE Sheet NOT IN ($pending,'removed')
-            UNION SELECT Id FROM Artwork JOIN PendingMail ON ArtworkId=Id WHERE Sheet=$pending AND NewCustomer IS NOT NULL
+            UNION SELECT Id FROM Artwork JOIN PendingMail ON ArtworkId=Id WHERE $reserved AND Sheet=$pending AND NewCustomer IS NOT NULL
             """;
+        cmd.Parameters.AddWithValue("$reserved", includeReservations);
         cmd.Parameters.AddWithValue("$pending", Guid.Empty.ToString());
         using var rows = cmd.ExecuteReader();
         var ids = new List<Guid>();

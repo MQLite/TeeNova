@@ -68,6 +68,17 @@ function startBatch() {
   return screen.getByLabelText('补充描述（选填）')
 }
 
+it('uses pasted amounts alongside an attachment while respecting a disputed batch amount', async () => {
+  vi.mocked(recognizeMaterials).mockResolvedValueOnce({ ...blankWorksheet, deposit: null,
+    sourceNotes: [{ kind: 'conflict', field: 'deposit', message: '订金待核', previousValue: null, suggestedValue: null, references: [] }] })
+  startBatch()
+  fireEvent.click(screen.getByRole('button', { name: '粘贴文字' }))
+  fireEvent.change(screen.getByLabelText('客户需求原文'), { target: { value: '总价 $300\n订金 $60' } })
+  fireEvent.click(screen.getByRole('button', { name: '整理成工作单' }))
+  expect(await screen.findByLabelText('总价（NZD）')).toHaveValue('300.00')
+  expect(screen.getByLabelText('订金（NZD）')).toHaveValue('')
+})
+
 it('shows and saves editable conditional unit prices without setting an order total', async () => {
   const prices = '单面 $20/件\n双面 $25/件'
   const layout = { title: '队服', groups: [], unitPrices: prices }

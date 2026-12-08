@@ -24,8 +24,10 @@ public sealed class ManualArtworkUploadTests : IDisposable
 
     [Theory]
     [InlineData(nameof(GmailReceptionController.UploadToSheet))]
+    [InlineData(nameof(GmailReceptionController.History))]
+    [InlineData(nameof(GmailReceptionController.Reuse))]
     [InlineData(nameof(GmailReceptionController.UploadPending))]
-    public void Upload_requires_the_admin_role(string method)
+    public void Upload_and_history_require_the_admin_role(string method)
     {
         var auth = typeof(GmailReceptionController).GetMethod(method)!.GetCustomAttribute<AuthorizeAttribute>()!;
         Assert.Equal(TeeNovaRoles.Admin, auth.Roles);

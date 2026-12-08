@@ -1,4 +1,6 @@
 using Microsoft.Data.Sqlite;
+using System.Net.Http.Json;
+using System.Text.Json;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
 using TeeNova.Reception;
@@ -10,6 +12,54 @@ public sealed class GmailArtworkTests : IDisposable
     private readonly string root = Path.Combine(Path.GetTempPath(), "teenova-artwork-" + Guid.NewGuid());
     private const string Mail = "desk@example.test";
     private static readonly GmailFile Pdf = new(0, "left.pdf", "application/pdf", "%PDF-test"u8.ToArray());
+
+    [Fact]
+    public async Task History_search_and_reuse_work_through_the_admin_routes()
+    {
+        await using var fixture = await ReceptionSheetPdfArchiveTests.ArchiveFixture.Create(root);
+        var target = await fixture.Save("Mina", null);
+        var source = Guid.NewGuid();
+        (await fixture.Client.PutAsJsonAsync($"/api/admin/reception-sheets/{source}", new { customer = "Mina" }))
+            .EnsureSuccessStatusCode();
+        var store = new GmailArtworkStore(root);
+        store.Save(source, Mail, "original", [Pdf]);
+        var path = $"/api/gmail-reception/sheets/{target.Id}/attachments";
+        var page = await fixture.Client.GetFromJsonAsync<JsonElement>($"{path}/history?search=Mina&offset=0");
+        var order = Assert.Single(page.GetProperty("items").EnumerateArray());
+        Assert.Equal(source, order.GetProperty("id").GetGuid());
+        var file = Assert.Single(order.GetProperty("artwork").EnumerateArray()).GetProperty("id").GetGuid();
+        (await fixture.Client.PostAsync($"{path}/reuse/{source}/{file}", null)).EnsureSuccessStatusCode();
+        var copy = Assert.Single(store.List(target.Id));
+        Assert.Equal(Pdf.Bytes, await fixture.Client.GetByteArrayAsync($"{path}/{copy.Id}"));
+        var refreshed = await fixture.Client.GetFromJsonAsync<JsonElement>($"{path}/history?offset=0");
+        Assert.Equal(source, Assert.Single(refreshed.GetProperty("items").EnumerateArray()).GetProperty("id").GetGuid());
+    }
+
+    [Fact]
+    public void History_reuse_is_scoped_repeatable_and_independent_of_the_original()
+    {
+        var store = new GmailArtworkStore(root);
+        var source = Guid.NewGuid();
+        var target = Guid.NewGuid();
+        store.Save(source, Mail, "original", [Pdf]);
+        var file = Guid.Parse(Assert.Single(store.List(source)).Id);
+        Assert.False(store.Reuse(Guid.NewGuid(), file, target));
+        Assert.False(store.Reuse(source, file, source));
+        Assert.False(store.Reuse(source, file, Guid.Empty));
+        Assert.True(store.Reuse(source, file, target));
+        Assert.True(store.Reuse(source, file, target));
+        var copy = Assert.Single(store.ListForSheets([target])[target]);
+        Assert.Equal("history", copy.Source);
+        Assert.Equal(Pdf.Name, copy.Name);
+        Assert.True(store.Remove(target, Guid.Parse(copy.Id)));
+        Assert.Equal(Pdf.Bytes, store.Read(source, file)!.Value.Bytes);
+        Assert.True(store.Reuse(source, file, target));
+        store.ReturnFromDeletedSheet(source);
+        Assert.False(store.Reuse(source, file, target));
+        var remaining = Guid.Parse(Assert.Single(store.List(target)).Id);
+        Assert.Equal(Pdf.Bytes, store.Read(target, remaining)!.Value.Bytes);
+        Assert.False(store.Reuse(target, remaining, source));
+    }
 
     [Fact]
     public void Retry_preserves_original_and_conflict_rolls_back_entire_batch()

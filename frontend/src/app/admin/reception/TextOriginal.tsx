@@ -80,8 +80,12 @@ export function TextEditor({ value, disabled, onChange }: {
   </>
   return <div className="rc-text-editor">
     <label>{t('客户需求原文', 'Original customer request')}<textarea rows={9} value={value.text} disabled={disabled}
-      aria-invalid={value.oversized} aria-describedby="rc-text-limit"
+      aria-invalid={value.oversized} aria-describedby="rc-text-prices rc-text-limit"
       placeholder={t('粘贴聊天记录、邮件或尺码表', 'Paste chat messages, an email or a size chart')} onChange={e => onChange(e.target.value)}/></label>
+    <p id="rc-text-prices">{t('金额可直接写在原文中，缺少的项目可省略。生成后可在工作单中核对和修改。',
+      'Include any known prices in the text. You can review and edit them on the work order.')}</p>
+    <small>{t('例如「$25 each adults, $20 each kids」。总价和订金可另写在原文中，如「总价 $230，订金 $50」。',
+      'Example — $25 each adults, $20 each kids. You can also include Total Price $230 and Deposit $50.')}</small>
     <p id="rc-text-limit" className={value.oversized ? 'rc-error' : undefined}>
       {value.oversized && t('原文超过上限，请缩短后再提交。', 'Text exceeds the limit. Shorten it before submitting.')}{value.text.length} / {MAX_RECEPTION_TEXT_LENGTH}
     </p>

@@ -105,6 +105,12 @@ public static class ReceptionRecognition
             when applicable. B&F means both FRONT_CENTER and BACK_CENTER. Use written print sizes
             such as A3, A4, A5, B3 or LOGO_SIZE; leave an unspecified size empty. Preserve unclear wording
             in the notes. Do not invent a print or calculate a monetary estimate.
+            Read price labels anywhere in pasted text, including inline fields and table columns.
+            "Unit Price: $25, Total Price: $250, Deposit: $50" means layout.unitPrices "$25",
+            totalPrice 250 and deposit 50. These labels alone do not establish a payment received.
+            单价, 总价 and 订金 (also 定金) have the same meanings. Each field is optional.
+            A unit price needs no heading. For "$25 each adults, $20 each kids", record two separate
+            unitPrices lines, "$25 each adults" and "$20 each kids". Neither is a total, deposit or payment.
             In layout.unitPrices transcribe every explicit unit price from handwriting, supplemental descriptions
             or other order evidence, including alternatives and quantity tiers. Use one line per distinct rate.
             Keep the applicable product, size, print option, quantity range and other stated conditions together

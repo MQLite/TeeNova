@@ -42,6 +42,49 @@ function beginText() {
   return screen.getByRole('textbox', { name: '客户需求原文' })
 }
 
+it('uses explicit pasted prices even when recognition misses or misreads them, and saves review edits', async () => {
+  vi.mocked(recognizeCapture).mockResolvedValueOnce({ ...blankWorksheet, totalPrice: 25, deposit: 50,
+    layout: { title: '队服', groups: [] } })
+  vi.mocked(saveSheet).mockResolvedValueOnce(savedPhotoSheet)
+  const input = beginText()
+  fireEvent.change(input, { target: { value: 'M x 40\nUnit Price: $25.50 / Total Price: NZ$1,020 & Deposit: 0' } })
+  expect(screen.queryByRole('textbox', { name: '单价明细' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '整理成工作单' }))
+  expect(await screen.findByLabelText('单价明细')).toHaveValue('$25.50')
+  expect(screen.getByLabelText('总价（NZD）')).toHaveValue('1020.00')
+  expect(screen.getByLabelText('订金（NZD）')).toHaveValue('0.00')
+  fireEvent.change(screen.getByLabelText('订金（NZD）'), { target: { value: '80' } })
+  fireEvent.click(screen.getByRole('button', { name: '保存到取货列表' }))
+  await waitFor(() => expect(saveSheet).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({
+    totalPrice: 1020, deposit: 80, payments: [], layout: { title: '队服', groups: [], unitPrices: '$25.50' },
+  }), [], undefined, undefined, expect.any(Object)))
+})
+
+it('preserves both unlabelled each rates through recognition and save', async () => {
+  vi.mocked(recognizeCapture).mockResolvedValueOnce({ ...blankWorksheet, layout: { title: 'Tees', groups: [], unitPrices: '$25' } })
+  vi.mocked(saveSheet).mockResolvedValueOnce(savedPhotoSheet)
+  fireEvent.change(beginText(), { target: { value: '$25 each adults, $20 each kids' } })
+  fireEvent.click(screen.getByRole('button', { name: '整理成工作单' }))
+  const unitPrices = '$25 each adults\n$20 each kids'
+  expect(await screen.findByLabelText('单价明细')).toHaveValue(unitPrices)
+  expect(screen.getByLabelText('总价（NZD）')).toHaveValue('')
+  expect(screen.getByLabelText('订金（NZD）')).toHaveValue('')
+  fireEvent.click(screen.getByRole('button', { name: '保存到取货列表' }))
+  await waitFor(() => expect(vi.mocked(saveSheet).mock.lastCall?.[1].layout).toEqual({ title: 'Tees', groups: [], unitPrices }))
+})
+
+it('saves labelled prices directly without requiring recognition or separate inputs', async () => {
+  vi.mocked(saveSheet).mockResolvedValueOnce(savedPhotoSheet)
+  const input = beginText()
+  fireEvent.change(input, { target: { value: '单价 25\n总价 250\n订金 0' } })
+  expect(screen.queryByRole('textbox', { name: '总价（NZD）' })).toBeNull()
+  expect(screen.queryByRole('textbox', { name: '订金（NZD）' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '保存工单' }))
+  await waitFor(() => expect(vi.mocked(saveSheet).mock.lastCall?.[1]).toMatchObject({
+    totalPrice: 250, deposit: 0, layout: { unitPrices: '25' },
+  }))
+})
+
 it('retains oversized paste and measures the boundary in UTF-16 code units', () => {
   const input = beginText()
   const submit = screen.getByRole('button', { name: '整理成工作单' })
@@ -200,12 +243,14 @@ it('lets staff replace an expired original explicitly, or discard the replacemen
   expect(input).toHaveValue('')
   expect(screen.getByRole('button', { name: '保存修改' })).toBeDisabled()
   fireEvent.change(input, { target: { value: 'a'.repeat(20_001) } })
+  fireEvent.change(input, { target: { value: 'Deposit: $95' } })
   fireEvent.click(screen.getByRole('button', { name: '恢复已保存的原文' }))
   fireEvent.click(await screen.findByRole('button', { name: '粘贴替换原文' }))
   fireEvent.change(screen.getByRole('textbox', { name: '客户需求原文' }), { target: { value: '客户再次发送的原文' } })
   fireEvent.click(screen.getByRole('button', { name: '保存修改' }))
   await waitFor(() => expect(saveSheet).toHaveBeenCalled())
   expect(vi.mocked(saveSheet).mock.lastCall?.slice(-2)).toEqual([saved.sourcePhoto, { importId: 'i', documentId: 'd' }])
+  expect(vi.mocked(saveSheet).mock.lastCall?.[1].deposit).toBe(saved.deposit)
 })
 
 it('ignores recognition from the prior draft when navigation opens a different worksheet', async () => {

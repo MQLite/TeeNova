@@ -250,7 +250,7 @@ public sealed class ReceptionSheetPdfArchiveTests
         public string SheetRoute => $"/api/admin/reception-sheets/{sheetId}";
         public string ArchiveRoute => $"{SheetRoute}/pdfs";
 
-        public static async Task<ArchiveFixture> Create()
+        public static async Task<ArchiveFixture> Create(string? artworkDirectory = null)
         {
             var connectionString = $"Data Source={Guid.NewGuid():N};Mode=Memory;Cache=Shared;Pooling=False";
             var db = new SqliteConnection(connectionString);
@@ -258,6 +258,7 @@ public sealed class ReceptionSheetPdfArchiveTests
             var builder = WebApplication.CreateBuilder();
             builder.Configuration["ConnectionStrings:Default"] = connectionString;
             builder.Configuration["MessengerTrial:SheetId"] = "";
+            if (artworkDirectory != null) builder.Configuration["GmailReception:PrivateDirectory"] = artworkDirectory;
             builder.Host.UseAutofac();
             builder.WebHost.UseTestServer();
             builder.Services.AddSingleton(TimeProvider.System);

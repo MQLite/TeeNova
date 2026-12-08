@@ -205,6 +205,36 @@ public sealed class GmailReceptionController(IRepository<ReceptionSheet, Guid> s
         return null;
     }
 
+    [HttpGet("sheets/{id:guid}/attachments/history"), Authorize(Roles = TeeNovaRoles.Admin)]
+    public async Task<IActionResult> History(Guid id, [FromQuery, StringLength(160)] string? search,
+        [FromQuery, Range(0, int.MaxValue)] int offset, CancellationToken ct)
+    {
+        const int pageSize = 10;
+        var store = Store;
+        var linked = store.LinkedSheets(includeReservations: false);
+        var query = (await sheets.GetQueryableAsync()).AsNoTracking().Where(s => s.Id != id && linked.Contains(s.Id));
+        var term = search?.Trim().TrimStart('#');
+        if (!string.IsNullOrEmpty(term))
+            query = query.Where(s => s.Customer.Contains(term) || s.Phone.Contains(term) || s.Id.ToString().StartsWith(term));
+        var rows = await query.OrderByDescending(s => s.CreationTime).ThenBy(s => s.Id)
+            .Skip(offset).Take(pageSize + 1).Select(s => new { s.Id, s.Customer, s.PickupDate, s.Phone }).ToListAsync(ct);
+        var page = rows.Take(pageSize).ToArray();
+        var files = store.ListForSheets(page.Select(s => s.Id));
+        return Ok(new { more = rows.Count > pageSize, items = page.Select(s => new {
+            s.Id, s.Customer, s.PickupDate, phoneEnd = s.Phone.Length > 4 ? s.Phone[^4..] : s.Phone,
+            artwork = files[s.Id]
+        }) });
+    }
+
+    [HttpPost("sheets/{id:guid}/attachments/reuse/{source:guid}/{file:guid}"), Authorize(Roles = TeeNovaRoles.Admin)]
+    public async Task<IActionResult> Reuse(Guid id, Guid source, Guid file, CancellationToken ct)
+    {
+        if (id == source || id == Guid.Empty || source == Guid.Empty) return BadRequest();
+        var query = await sheets.GetQueryableAsync();
+        if (await query.CountAsync(s => s.Id == id || s.Id == source, ct) != 2) return NotFound();
+        return Store.Reuse(source, file, id) ? Ok(new { sheetId = id }) : NotFound();
+    }
+
     [HttpGet("sheets/{id:guid}/attachments"), Authorize(Roles = TeeNovaRoles.Admin)]
     public async Task<IActionResult> List(Guid id, CancellationToken ct)
     {

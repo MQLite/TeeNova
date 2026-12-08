@@ -5,10 +5,11 @@ import { PendingNotice } from './PendingNotice'
 import { DeleteSheetButton } from './DeleteSheetButton'
 import { GmailArtwork } from './GmailArtwork'
 
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { appendRecognizedPayments, blankWorksheet, hasSheetContent, maxWorksheetPayments, missingSheetHeadings, todayInAuckland, type Worksheet } from '@/features/reception/worksheet'
 import { ensureCaptureSource, recognizeCapture, type CaptureRequest } from '@/features/reception/recognize'
 import { prepareReceptionPhoto } from '@/features/reception/photo'
+import { pastedPrices, restorePrices, reviewPrices, updatePrices } from '@/features/reception/pastedPrices'
 import { ensureMaterialSources, recognizeMaterials, type MaterialItem, type RecognitionSourceNote } from '@/features/reception/materials'
 import { sourceContentUrl } from '@/api/ai-order-imports'
 import { useReceptionEstimate } from '@/features/reception/useReceptionEstimate'
@@ -54,6 +55,8 @@ function DeskContent({initialSheet}: {initialSheet?: string}) {
   const [sourcePhotoUrl, setSourcePhotoUrl] = useState('')
   const [textMode, setTextMode] = useState(false)
   const textOriginal = useTextOriginal()
+  const prices = useMemo(() => pastedPrices(textOriginal.text), [textOriginal.text])
+  const defaultTitle = t('接待工作单', 'Reception worksheet')
   const { openSource: openTextSource } = textOriginal
   const materials = useReceptionMaterials(view === 'write')
   const { openSource: openMaterialSource } = materials
@@ -151,6 +154,8 @@ function DeskContent({initialSheet}: {initialSheet?: string}) {
     setRecognitionFailed(false)
   }
   function editText(value: string) {
+    const next = pastedPrices(value)
+    setSheet(current => updatePrices(current, next, defaultTitle, prices))
     textOriginal.edit(value)
     materials.invalidateOriginals()
     editMaterials()
@@ -232,6 +237,7 @@ function DeskContent({initialSheet}: {initialSheet?: string}) {
       }
       if (token.signal.aborted) return
       setMaterialNotes(notes)
+      result = updatePrices(result, reviewPrices(prices, notes), defaultTitle)
       setSheet(current => ({
         ...result,
         pickupDate: result.pickupDate || current.pickupDate,
@@ -462,6 +468,9 @@ function DeskContent({initialSheet}: {initialSheet?: string}) {
     if (p.amount == null || !p.method) missing.push(t(`第 ${i + 1} 笔实际付款的金额和方式`, `amount and method for payment ${i + 1}`))
   })
   const hasContent = hasSheetContent(sheet)
+  const replacing = record || (textOriginal.valid
+    ? hasSheetContent(updatePrices(sheet, {}, defaultTitle, prices))
+    : hasContent)
   const estimate = useReceptionEstimate(sheet.layout, sheet.instructions, t)
   const hasOtherContent = hasContent || !!sourcePhotoUrl || !!record || textOriginal.valid || !!materials.items.length
   const invalidMaterials = materials.edited ? materials.validation : ''
@@ -588,7 +597,12 @@ function DeskContent({initialSheet}: {initialSheet?: string}) {
         {!materials.active && textMode && view === 'write' && <TextEditor value={textOriginal} onChange={editText} disabled={editsLocked && !recognizing}/>}
         {!materials.active && textMode && invalidTextEdit && !textOriginal.text.trim() && <p className="rc-error">{t('请填写文字原稿后保存。', 'Enter the source text before saving.')}</p>}
         {!materials.active && textMode && textOriginal.edited && dirty && record?.sourceText && <button disabled={!!busy}
-          onClick={() => { openTextSource(record.sourceText); materials.invalidateOriginals(); editMaterials() }}>{t('恢复已保存的原文', 'Restore saved source text')}</button>}
+          onClick={() => {
+            setSheet(current => restorePrices(current, record, prices))
+            openTextSource(record.sourceText)
+            materials.invalidateOriginals()
+            editMaterials()
+          }}>{t('恢复已保存的原文', 'Restore saved source text')}</button>}
         <div hidden={textMode || materials.active}>{sourcePhotoUrl && <><OriginalPhoto url={sourcePhotoUrl}/>
           <button disabled={!!busy} onClick={() => {
             if (!window.confirm(t('移除这张接待原稿照片？', 'Remove this source photo?'))) return
@@ -599,14 +613,14 @@ function DeskContent({initialSheet}: {initialSheet?: string}) {
             setDrawing(true)
             markDirty()
           }} onChange={inkChanged}/></div>
-        {view === 'write' && <UnitPricesInput layout={sheet.layout} disabled={editsLocked} onChange={layout => edit('layout', layout)}/>}
-        <fieldset disabled={editsLocked}><SheetAmounts sheet={sheet} onChange={edit} estimate={estimate}/></fieldset>
+        {view === 'write' && (!textMode || materials.active) && <UnitPricesInput layout={sheet.layout} disabled={editsLocked} onChange={layout => edit('layout', layout)}/>}
+        <fieldset disabled={editsLocked}><SheetAmounts sheet={sheet} onChange={edit} estimate={estimate} hidePrices={textMode && !materials.active}/></fieldset>
         {missing.length > 0 && <p className="rc-error" role="status">{t(`请到「核对工作单」补填${missing.join('、')}后保存。`, `In Review work order, enter the ${missing.join(', ')} before saving.`)}</p>}
         <div className="rc-actions rc-end">
           <button disabled={!!busy || !dirty || !canSave} onClick={() => requestSave()}>{record ? t('保存修改', 'Save changes') : t('保存工单', 'Save work order')}</button>
           {!recognizing && <button disabled={!!busy} onClick={manual}>{t('手动填写', 'Enter manually')}</button>}
           <button className="rc-primary" disabled={!canRecognize || !!busy} onClick={() => void recognize()}>
-            {record || hasContent ? t('重新识别并覆盖工单', 'Recognize again and replace work order') : materials.active ? t('生成工作单草稿', 'Generate work order draft') : t('整理成工作单', 'Create work order')}</button></div>
+            {replacing ? t('重新识别并覆盖工单', 'Recognize again and replace work order') : materials.active ? t('生成工作单草稿', 'Generate work order draft') : t('整理成工作单', 'Create work order')}</button></div>
       </section>
       {view === 'review' && <section className="rc-detail">
         <header className="rc-detail-header rc-heading">

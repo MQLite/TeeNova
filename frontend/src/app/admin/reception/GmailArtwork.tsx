@@ -6,6 +6,7 @@ import { adminApiClient } from '@/lib/admin-client'
 import { ApiError } from '@/lib/api-client'
 import { ArtworkPreview, sheetArtworkPath, type Artwork } from './ArtworkPreview'
 import { ArtworkUpload } from './ArtworkUpload'
+import { HistoryArtwork } from './HistoryArtwork'
 import { DeleteArtworkButton } from './DeleteSheetButton'
 import { pendingArtworkDetails, pendingArtworkPath, useArtworkList, type PendingArtwork } from './useArtworkList'
 
@@ -14,17 +15,22 @@ export function GmailArtwork({ sheetId }: { sheetId: string }) {
   const path = '/api/gmail-reception/sheets/' + sheetId + '/attachments'
   const files = useArtworkList<Artwork>(path)
   const [choosing, setChoosing] = useState(false)
+  const [history, setHistory] = useState(false)
   const [linking, setLinking] = useState(false)
   return <section aria-label={t('工单设计稿', 'Worksheet artwork')}>
     <ArtworkUpload path={path} onChanged={files.refresh}>
       <button type="button" disabled={linking} aria-expanded={choosing} onClick={() => setChoosing(open => !open)}>
         {choosing ? t('收起待关联设计稿', 'Hide unlinked artwork') : t('从待关联设计稿中选择', 'Choose from unlinked artwork')}</button>
+      <button type="button" aria-expanded={history} onClick={() => setHistory(open => !open)}>
+        {history ? t('收起历史工单', 'Hide past orders') : t('从历史工单选择设计稿', 'Choose artwork from past orders')}</button>
     </ArtworkUpload>
     {choosing && <PendingPicker sheetId={sheetId} onChanged={files.refresh} linking={linking} setLinking={setLinking}/>}
+    {history && <HistoryArtwork path={path} onChanged={files.refresh}/>}
     {files.failed ? <p role="alert">{t('工单设计稿读取失败。', 'Could not load worksheet artwork.')}<button type="button" onClick={files.refresh}>{t('重试读取', 'Retry')}</button></p> :
     <div className="art-strip">{files.items.map(file =>
     <div key={file.id}><ArtworkPreview file={file} base={sheetArtworkPath(sheetId)} />
-      <small className="block">{file.source === 'upload' ? t('本地上传', 'Local upload') : t('Gmail 附件', 'Gmail attachment')}</small>
+      <small className="block">{file.source === 'history' ? t('历史工单副本', 'Copy from past order') :
+        file.source === 'upload' ? t('本地上传', 'Local upload') : t('Gmail 附件', 'Gmail attachment')}</small>
       <DeleteArtworkButton name={file.name} source={file.source} path={path + '/' + file.id}
         onConflict={files.refresh} onDeleted={() => files.remove(file.id)} /></div>
     )}</div>}</section>

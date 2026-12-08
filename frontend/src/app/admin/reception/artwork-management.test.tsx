@@ -13,6 +13,26 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 
 afterEach(() => vi.unstubAllGlobals())
 
+it('searches historical orders, previews the original and refreshes the target after reuse', async () => {
+  let linked = false
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+    if (url === sheet) return json(linked ? [{ ...artwork, id: 'copy', source: 'history' }] : [])
+    if (url.startsWith(sheet + '/history?')) return json({ more: false,
+      items: url.includes('search=Mina') ? [{ id: 'old-order', customer: 'Mina', artwork: [artwork] }] : [] })
+    expect(url).toBe(sheet + '/reuse/old-order/file-a')
+    expect(init.method).toBe('POST')
+    linked = true
+    return json({})
+  }))
+  render(<GmailArtwork sheetId="sheet-a"/>)
+  fireEvent.click(screen.getByRole('button', { name: '从历史工单选择设计稿' }))
+  fireEvent.change(screen.getByLabelText('搜索历史工单'), { target: { value: 'Mina' } })
+  expect(await screen.findByRole('button', { name: '预览 logo.webp' })).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'logo.webp 关联到本工单' }))
+  expect(await screen.findByText('历史工单副本')).toBeVisible()
+  expect(screen.getAllByRole('button', { name: '预览 logo.webp' })).toHaveLength(2)
+})
+
 it.each([['pending', pending], ['linked', sheet]])('retries a %s upload with its original batch and refreshes the artwork in place', async (where, endpoint) => {
   const uploads: FormData[] = []
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
