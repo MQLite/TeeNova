@@ -9,7 +9,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { appendRecognizedPayments, blankWorksheet, hasSheetContent, maxWorksheetPayments, missingSheetHeadings, todayInAuckland, type Worksheet } from '@/features/reception/worksheet'
 import { ensureCaptureSource, recognizeCapture, type CaptureRequest } from '@/features/reception/recognize'
 import { prepareReceptionPhoto } from '@/features/reception/photo'
-import { pastedPrices, restorePrices, reviewPrices, updatePrices } from '@/features/reception/pastedPrices'
+import { firstRecognitionPrices, pastedPrices, restorePrices, reviewPrices, updatePrices } from '@/features/reception/pastedPrices'
 import { ensureMaterialSources, recognizeMaterials, type MaterialItem, type RecognitionSourceNote } from '@/features/reception/materials'
 import { sourceContentUrl } from '@/api/ai-order-imports'
 import { useReceptionEstimate } from '@/features/reception/useReceptionEstimate'
@@ -90,6 +90,7 @@ function DeskContent({initialSheet}: {initialSheet?: string}) {
   const [previewPdf, setPreviewPdf] = useState<SheetPdf>()
   const pdfAttempt = useRef<number>()
   const [recognitionFailed, setRecognitionFailed] = useState(false)
+  const hasRecognized = useRef(false)
   const editRevision = useRef(0)
   const recognitionSaveRevision = useRef<number>()
   const canvas = useRef<HTMLCanvasElement>()
@@ -237,12 +238,19 @@ function DeskContent({initialSheet}: {initialSheet?: string}) {
       }
       if (token.signal.aborted) return
       setMaterialNotes(notes)
-      result = updatePrices(result, reviewPrices(prices, notes), defaultTitle)
-      setSheet(current => ({
-        ...result,
-        pickupDate: result.pickupDate || current.pickupDate,
-        payments: appendRecognizedPayments(current.payments ?? [], result.payments ?? []),
-      }))
+      const firstRecognition = !record && !hasRecognized.current
+      hasRecognized.current = true
+      setSheet(current => {
+        const payments = appendRecognizedPayments(current.payments ?? [], result.payments ?? [])
+        const amounts = firstRecognition
+          ? firstRecognitionPrices(prices, payments, result.totalPrice ?? current.totalPrice)
+          : prices
+        return {
+          ...updatePrices(result, reviewPrices(amounts, notes), defaultTitle),
+          pickupDate: result.pickupDate || current.pickupDate,
+          payments,
+        }
+      })
       markDirty()
       if (record) recognitionSaveRevision.current = editRevision.current
       review()
@@ -368,6 +376,7 @@ function DeskContent({initialSheet}: {initialSheet?: string}) {
     resetSheet()
   }
   function resetSheet() {
+    hasRecognized.current = false
     recognitionSaveRevision.current = undefined
     openAttempt.current++
     setOpeningId(undefined)

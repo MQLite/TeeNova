@@ -1,4 +1,4 @@
-import type { Worksheet } from './worksheet'
+import type { Worksheet, WorksheetPayment } from './worksheet'
 import type { RecognitionSourceNote } from './materials'
 
 type Prices = { unitPrices?: string; totalPrice?: number | null; deposit?: number | null }
@@ -69,6 +69,18 @@ export function pastedPrices(text: string): Prices {
   const unitPrices = [...rates].join('\n')
   if (unitPrices && unitPrices.length <= 4000) prices.unitPrices = unitPrices
   return prices
+}
+
+export function firstRecognitionPrices(prices: Prices, payments: readonly WorksheetPayment[], total?: number | null): Prices {
+  if (!payments.length) return prices
+  let cents = 0
+  for (const payment of payments) {
+    if (payment.amount == null) return prices
+    cents += Math.round(payment.amount * 100)
+  }
+  const paid = cents / 100
+  // A null pasted total was explicitly rejected (e.g. conflicting totals or a foreign currency).
+  return { totalPrice: total ?? paid, ...prices, deposit: paid }
 }
 
 export function reviewPrices(prices: Prices, notes: RecognitionSourceNote[]): Prices {

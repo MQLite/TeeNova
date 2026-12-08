@@ -69,7 +69,7 @@ function startBatch() {
 }
 
 it('uses pasted amounts alongside an attachment while respecting a disputed batch amount', async () => {
-  vi.mocked(recognizeMaterials).mockResolvedValueOnce({ ...blankWorksheet, deposit: null,
+  vi.mocked(recognizeMaterials).mockResolvedValueOnce({ ...blankWorksheet, deposit: null, payments: [{ amount: 60, method: 'Cash' }],
     sourceNotes: [{ kind: 'conflict', field: 'deposit', message: '订金待核', previousValue: null, suggestedValue: null, references: [] }] })
   startBatch()
   fireEvent.click(screen.getByRole('button', { name: '粘贴文字' }))
@@ -208,6 +208,8 @@ it.each(['saved', 'first draft'])('replaces the %s with the revised material bat
     vi.mocked(recognizeMaterials).mockResolvedValueOnce(first)
     startBatch()
     fireEvent.click(screen.getByRole('button', { name: '生成工作单草稿' }))
+    expect(await screen.findByRole('textbox', { name: '订金（NZD）' })).toHaveValue('35.00')
+    expect(screen.getByRole('textbox', { name: '总价（NZD）' })).toHaveValue('125.00')
   }
   vi.mocked(recognizeMaterials).mockResolvedValueOnce(revised)
   fireEvent.click(await screen.findByRole('button', { name: '编辑服装明细' }))

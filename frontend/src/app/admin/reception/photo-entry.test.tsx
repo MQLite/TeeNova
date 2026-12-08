@@ -42,6 +42,37 @@ function beginText() {
   return screen.getByRole('textbox', { name: '客户需求原文' })
 }
 
+it('saves the distinct payments and their exact sum as deposit and missing total on first recognition', async () => {
+  const cash = { amount: 0.1, method: 'Cash' as const }
+  const transfer = { amount: 0.2, method: 'Transfer' as const }
+  vi.mocked(recognizeCapture).mockResolvedValueOnce({
+    ...blankWorksheet, totalPrice: null, deposit: null, payments: [cash, transfer, cash],
+  })
+  vi.mocked(saveSheet).mockResolvedValueOnce(savedPhotoSheet)
+  fireEvent.change(beginText(), { target: { value: 'Paid 0.10 cash and 0.20 by transfer' } })
+  fireEvent.click(screen.getByRole('button', { name: '整理成工作单' }))
+  expect(await screen.findByLabelText('订金（NZD）')).toHaveValue('0.30')
+  expect(screen.getByLabelText('总价（NZD）')).toHaveValue('0.30')
+  fireEvent.click(screen.getByRole('button', { name: '保存到取货列表' }))
+  await waitFor(() => expect(vi.mocked(saveSheet).mock.lastCall?.[1]).toMatchObject({
+    deposit: 0.3, totalPrice: 0.3, payments: [cash, transfer],
+  }))
+})
+
+it('keeps an explicit zero total and only applies payment amounts to the first draft', async () => {
+  const payments = [{ amount: 25, method: 'Cash' as const }]
+  vi.mocked(recognizeCapture)
+    .mockResolvedValueOnce({ ...blankWorksheet, deposit: 10, payments })
+    .mockResolvedValueOnce({ ...blankWorksheet, deposit: 10, payments })
+  fireEvent.change(beginText(), { target: { value: 'Total Price $0\nPaid $25 cash' } })
+  fireEvent.click(screen.getByRole('button', { name: '整理成工作单' }))
+  expect(await screen.findByLabelText('总价（NZD）')).toHaveValue('0.00')
+  expect(screen.getByLabelText('订金（NZD）')).toHaveValue('25.00')
+  fireEvent.click(screen.getByRole('button', { name: '编辑原文' }))
+  fireEvent.click(screen.getByRole('button', { name: '重新识别并覆盖工单' }))
+  expect(await screen.findByLabelText('订金（NZD）')).toHaveValue('10.00')
+})
+
 it('uses explicit pasted prices even when recognition misses or misreads them, and saves review edits', async () => {
   vi.mocked(recognizeCapture).mockResolvedValueOnce({ ...blankWorksheet, totalPrice: 25, deposit: 50,
     layout: { title: '队服', groups: [] } })
